@@ -110,9 +110,14 @@ A release is successful when:
 - React/Vite/TypeScript SPA with landing, boards list, board, join, and sign-in routes.
 - Classic tier board and Iceberg view driven by one board state.
 - Supabase schema, RPCs, Row Level Security, cosmetic activity triggers, storage bucket, and Realtime publication.
-- Owner/editor/viewer membership, hashed/expiring/use-capped/revocable invitation links, and guest sessions.
+- Owner/editor/viewer membership, hashed/expiring/use-capped/revocable invitation links, and guest sessions with email linking and magic-link sign-in.
 - Exactly one owner per board enforced by a deferred database constraint, owner-only ownership transfer, and `RESTRICT` on owner-account deletion until ownership moves.
-- Board creation with six default tiers, bulk friend add with image upload/resize, card editing, tier editing/reordering, randomize, clear, undo/redo.
+- Board creation with six default tiers, bulk friend add (up to 100 per call) with image upload/resize, card editing, tier editing/reordering, randomize, clear, undo/redo.
+- Storage cleanup: triggers enqueue replaced, deleted, and board-deleted image paths; the browser has no DELETE policy on `storage.objects`; a failed per-file upload enqueues its path through `request_storage_cleanup`; the service-role worker re-checks references before deleting and has a reconcile mode.
+- Idempotent mutations: request ids replay the original result (board, friends, tiers, invitation, layout), uploads reuse their generated path via upsert, and `mutation_log` is service-role-only and pruned.
+- Conflict safety: `boards.version` for metadata, version-checked friend/tier content edits including undo/redo, locked `respace_tier`, and tier-reorder preconditions.
+- Migration set 06–15: invitation lock/policy, hardening/retention, presence privacy, board version/respace, ownership, cosmetic activity, quotas/rate limits, storage delete policy, and no-op tier reorder.
+- Quota and rate-limit enforcement: 500 friends, 30 tiers, 250 MB referenced images per board, 60 writes/min/user, with advisory-lock cap checks and grandfathering.
 - Presence, activity panel, save/connection indicators, retry with backoff, reconnect resync. The activity feed is
   cosmetic, not an audit log: layout summaries are a generic `layout_applied` action, while server-verified
   friend/tier/member events stay distinct. It pages older rows by id and has a documented retention RPC.
@@ -121,21 +126,21 @@ A release is successful when:
 
 ### Verified
 
-According to `docs/TESTING.md`, plus local checks and hosted verification on 2026-12-10:
+Verification is split by environment; `docs/TESTING.md` carries the command-level evidence.
 
-- `npm run typecheck` and `npm run build` pass.
-- `supabase/setup.sql` and all 17 migrations apply cleanly on PostgreSQL 16 and 17 with stubbed auth/storage schemas and are safe to re-run.
-- Board creation, default tiers, activity logging, invitation hashing/policy, role enforcement, viewer restrictions, cross-board integrity checks, board concurrency, ownership transfer, presence policies, quotas/rate limits, and layout RPCs were exercised against Postgres.
-- The UI was exercised in headless Chromium against a mocked Supabase HTTP API and again against the hosted `Ranked` project: create, load, add friends with a real image, Classic ↔ Iceberg consistency, reload persistence, edits/activity, viewer→editor upgrade, two-session Presence and live rows, image replacement/deletion, login-free guest flows were simulated with disposable email users, and mobile viewport.
-- Hosted Realtime privacy: a board member subscribed to the private presence channel; an outsider and an unauthenticated client were denied.
-- Hosted storage cleanup: replaced/deleted image objects and the deleted board prefix were removed by the worker; the project ended with no application data.
+- **Local SQL (PostgreSQL 16 and 17):** `npm run test:sql` applies `supabase/setup.sql` and all 19 migrations under stubbed auth/storage schemas. It exercises RLS and grants, invitations (lock, TTL, `max_uses`, upgrades), board/friend concurrency, ownership transfer and `RESTRICT`, private-presence policies, quotas/rate limits and grandfathering, cosmetic activity, storage cleanup/queue/worker RPCs, and the no-op tier reorder.
+- **Local browser E2E (real local Supabase, serialized):** Playwright covers smoke, two-client Realtime/presence (`collaboration`), anonymous auth and email linking (`auth`), invitation and role boundaries (`access-control`), version conflicts and undo (`concurrency`), tier/friend editing (`board-editing`), and bulk uploads/quotas (`bulk-add`). See `docs/TESTING.md` for the merged-tree result.
+- **Hosted (schema before migration 06):** the cleanup worker and cron, PostgREST RPC replays, private-Realtime denial checks, hosted storage cleanup, and a disposable-user browser smoke all passed on 2026-12-10. Migrations 06–15 are **not** hosted yet (#14).
+- **Build health:** `npm run typecheck`, `npm run typecheck:e2e`, and `npm run build` pass.
+- **Mocked UI:** the historical headless checks against a mocked Supabase HTTP API are retained in `docs/TESTING.md` as mock-only evidence, not as release proof.
 
 ### Not verified / known gaps
 
-- Supabase anonymous sign-in and the email-linking flow end-to-end in a hosted project. Anonymous sign-ins are now enabled on the hosted `Ranked` project (2026-12-10), but the hosted smoke test used disposable email users and has not been re-run with anonymous sessions; email linking remains unverified.
-- Touch drag on physical phones (the sensor is configured but not device-tested).
-- Deployment: no canonical host is chosen yet. `vercel.json` and `public/_headers` are in place; see `docs/DEPLOYMENT.md`. Nothing is deployed.
-- Image CORS during PNG export with real pictures is not separately exercised; normal signed-URL rendering is verified.
+- **Hosted migrations 06–15 and their behaviour (#14).** The canonical project is at migration 05; invitation lock/policy, hardening/retention, presence privacy, board version/respace, ownership, cosmetic activity, quotas, storage delete policy, and the no-op reorder are local-only until #14 is applied and checked.
+- Supabase anonymous sign-in and email linking end-to-end in a **hosted** project. They are verified locally against real GoTrue + Mailpit; the hosted smoke still uses disposable email users. Anonymous sign-ins are enabled on `Ranked` (2026-12-10).
+- Touch drag on **physical** phones. Automated mobile Chromium/WebKit coverage is tracked by #9; a real device remains a manual check.
+- Deployment: no canonical host is chosen yet. `vercel.json` and `public/_headers` are in place; see `docs/DEPLOYMENT.md`. Nothing is deployed (#10).
+- Image CORS during PNG export is covered locally with real Storage objects by #5; repeat it on the hosted origin after #14 if the host differs.
 
 ## Constraints and assumptions
 
@@ -145,6 +150,8 @@ According to `docs/TESTING.md`, plus local checks and hosted verification on 202
 - **Guest identity is browser-bound.** Clearing site data or switching browsers loses the guest session unless an email is linked.
 - **Current product limits:** 50 boards per owner, 500 friends and 30 tiers per board, 250 MB (262,144,000 bytes) of referenced images per board, 60 write operations per minute per user, 25 active invitation links per board (72-hour default lifetime, optional 1–100 join cap), 100 friends per bulk add, 15 MB source images, 5 MB stored images (resized to a 900 px max edge), and a 500-move cap per layout RPC.
 - **Quota enforcement:** the database is authoritative. `create_board`/`duplicate_board`, `add_friends`, `add_tier`, and direct insert triggers use transaction-scoped advisory locks around count-then-insert, so concurrent calls cannot pass a cap. The storage cap counts only images referenced by `friends.image_path` and is checked when a path is attached; the browser pre-checks `get_board_quota()` before uploading because a static SPA cannot block the Storage request itself. Grandfathered boards above a cap keep their data and only have new additions blocked. The rate limiter is a fixed one-minute window per user charged once per mutating RPC or direct-write statement. Limit errors are `board_limit_reached`, `friend_limit_reached`, `tier_limit_reached`, `storage_limit_reached`, and `rate_limited`.
+- **Image deletion is eventual.** Replaced/deleted paths are queued and removed by the scheduled `cleanup-storage` worker. If the worker is not deployed or scheduled, objects remain in the private bucket. The browser never deletes Storage objects.
+- **Migrations 06–15 are local-only until #14.** Invitation locking/policy, hardening/retention, private Presence, board version/respace, ownership, cosmetic activity, quotas, the storage delete policy, and the no-op reorder are implemented and tested locally; the hosted project still runs the pre-06 schema. Do not describe them as hosted until #14 is applied and checked.
 - **Board access is membership-based.** A board UUID is not a secret and must never be treated as one.
 - **Ownership is explicit and transferable.** Every board has exactly one owner membership matching `boards.owner_id`; an owner can transfer it to another existing member, and an account that still owns a board cannot be deleted until it transfers ownership or deletes the board.
 

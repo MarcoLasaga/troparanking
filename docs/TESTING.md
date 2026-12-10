@@ -1,67 +1,132 @@
 # Test report
 
-> **E2E is now covered by Playwright against the real local stack.** See
-> [docs/E2E.md](./E2E.md) for prerequisites, commands, fixtures and how to add a
-> test. The old ad-hoc headless check against a mocked Supabase HTTP API has been
-> replaced by the committed Playwright suite; the historical results below still
-> document the SQL and mocked-API checks that were run before the harness existed.
-> `npm run test:e2e` is the repeatable end-to-end proof.
+Evidence is grouped by environment so a local result is not mistaken for a hosted one:
+**local SQL**, **local browser E2E**, **hosted**, and **mocked UI**. See
+[docs/E2E.md](./E2E.md) for E2E prerequisites and how to add a spec.
 
-Environment: Linux sandbox, Node 20+, PostgreSQL 16 and 17 containers with stubbed `auth`/`storage` schemas and roles, linked Supabase project (PostgreSQL 17), headless Chromium (Playwright). The worker and cron are deployed and tested against the hosted project. The hosted browser smoke test used disposable email users created for the run because anonymous sign-ins were disabled on that project at the time; they are now enabled. The app UI was driven through local Vite against the hosted API.
+Environment: Linux sandbox, Node 20+, PostgreSQL 16 and 17 containers with stubbed
+`auth`/`storage` schemas and roles, local Supabase (GoTrue, PostgREST, Storage, Realtime,
+Mailpit, Edge Runtime), headless Chromium/WebKit (Playwright), and the linked **Ranked**
+Supabase project (currently on schema through migration 05).
 
-Reproduce the SQL checks with `npm run test:sql` (Docker + psql; defaults to `postgres:16-alpine`). Set `PG_IMAGE=postgres:17-alpine` for PostgreSQL 17.
+## Local SQL (PostgreSQL 16 and 17)
 
-## Verified by actually running it
+Run `npm run test:sql` (Docker + psql; defaults to `postgres:16-alpine`). Set
+`PG_IMAGE=postgres:17-alpine` for PostgreSQL 17. This is safe to run alongside a browser
+lane; it uses a PID-named disposable container and a random port.
+
 | Area | Result |
 |---|---|
-| `npm install`, `tsc` (strict), `vite build` | pass |
-| `supabase/setup.sql` on PostgreSQL 16 and 17 (with stubbed `auth`/`storage` schemas and roles) | applies cleanly, twice-run safe (idempotent statements) |
-| Hosted Supabase deployment (7 migrations) | applied; queue, worker RPCs, reconcile RPC, bucket, 7 RLS tables, and Realtime publication present |
-| Hosted cleanup worker and cron | deployed with a custom secret; minute cleanup and daily reconciliation scheduled; real upload → queue → delete and orphan → reconcile → delete both passed; cron requests returned HTTP 200 |
-| Idempotent mutations | replayed request ids return the same board/friends/tier/invitation and log activity once; verified locally and against the hosted database |
-| Activity cosmetic semantics (D6 B) | layout calls log one server-derived `layout_applied` (caller `p_action`/`p_meta` ignored) and retries log once; no `rankings_*`/`tiers_reordered` actions are written; the feed orders by `created_at` then the `id` cursor and pages older rows; `prune_board_activity` clamps 7–3650 days and is service-role-only; a copy guard checks README/SPEC/UI no longer claim an unforgeable history |
-| Hosted PostgREST API | a real auth user called `create_board`, `add_friends`, `add_tier`, `apply_friend_layout`, `reorder_tiers`, `create_invitation`, and `duplicate_board` through PostgREST; all replays returned the original result |
-| Explicit grants | `authenticated` can select the API tables and call the client RPCs, but cannot read `mutation_log`, call worker RPCs, or execute internal helpers; `service_role` can only call the worker RPCs/read friend references it needs |
+| `supabase/setup.sql` and all 19 migrations | apply cleanly on PostgreSQL 16 and 17 with stubbed `auth`/`storage` schemas; twice-run safe |
+| Idempotent mutations | replayed request ids return the same board/friends/tier/invitation and log activity once |
+| Activity cosmetic semantics (D6 B) | layout calls log one server-derived `layout_applied` (caller `p_action`/`p_meta` ignored) and retries log once; no `rankings_*`/`tiers_reordered` actions; the feed orders by `created_at` then the `id` cursor and pages older rows; `prune_board_activity` clamps 7–3650 days and is service-role-only; a copy guard checks docs/UI no longer claim an unforgeable history |
+| No-op tier reorder (#20 D1) | a same-order `reorder_tiers` writes no positions and no `layout_applied` row, and a same-request-id retry replays cleanly (`supabase/tests/activity.sql`, `idempotency.sql`) |
+| Explicit grants | `authenticated` can select the API tables and call the client RPCs, but cannot read `mutation_log`, call worker RPCs, or execute internal helpers; `service_role` can only call the worker RPCs/read the references it needs |
 | Hardening (WS9 subset) | FK/read indexes present; non-object or >16 KiB `boards.settings` / `board_activity.metadata` rejected; null/non-array/oversized `add_friends` and `apply_friend_layout` payloads fail with `invalid_payload`; `ranked.bulk` is cleared on commit and rollback; `prune_mutation_log` clamps 1–365 days and is service-role-only |
 | Storage cleanup triggers | replaced/deleted friend images queue; re-referencing a path cancels its pending deletion; board delete and owner-account cascade queue every path; queued rows survive the cascade |
 | Storage cleanup worker RPCs | claim increments attempts, `SKIP LOCKED` prevents double claims, crashed claims are reclaimed after 10 minutes, failures back off and cap at 60 minutes, success clears the claim/error |
 | Orphan reconciliation | referenced, pending, and other-bucket objects are skipped; limited passes walk the whole orphan set; re-referencing a reconciled path cancels it; service-role-only |
 | Image path guards | cross-board, malformed, traversal, and duplicate paths are rejected; a legacy path does not block an unrelated rename |
 | Cleanup privileges | clients and `anon` cannot read the queue or claim/complete/enqueue/reconcile; `service_role` can only use the intended RPCs |
-| Board creation creates owner membership + 6 default tiers | pass |
-| Bulk add logs one activity entry, a move logs one entry, tier delete logs one entry | pass |
-| Invitation locking | a redeem concurrent with a revoke serializes on the invitation row; a revoke that commits first makes the redeem fail with `invitation_revoked`; an `expires_at <= now()` invite fails with `invitation_expired`; no membership/use_count change on failure |
-| Invitation policy (D4 B) | two concurrent redeems of a `max_uses = 1` link produce exactly one membership and one `invitation_exhausted`; the default TTL is 72 hours with per-link override; `max_uses` outside 1–100 is rejected; a viewer redeeming an editor link becomes editor (one `member_role_changed` with from/to, no extra `use_count`); an editor redeeming a viewer link stays editor; upgrades never consume a use |
-| Invitation tokens are not stored in plaintext (only hashes) | pass |
+| Storage delete policy (#15) | an editor's direct `storage.objects` DELETE is denied, while the service-role worker still deletes a queued unreferenced object; a failed per-file upload leaves a pending `storage_cleanup_queue` row (`supabase/tests/storage_cleanup.sql`) |
+| Board creation | creates the owner membership and six default tiers |
+| Activity volume | bulk add logs one entry, a move logs one entry, tier delete logs one entry |
+| Invitation locking | a redeem concurrent with a revoke serializes on the invitation row; a revoke that commits first makes the redeem fail with `invitation_revoked`; an `expires_at <= now()` invite fails with `invitation_expired`; no membership/`use_count` change on failure |
+| Invitation policy (D4 B) | two concurrent redeems of a `max_uses = 1` link produce exactly one membership and one `invitation_exhausted`; default TTL is 72 hours with per-link override; `max_uses` outside 1–100 is rejected; a viewer redeeming an editor link becomes editor (one `member_role_changed`, no extra `use_count`); an editor redeeming a viewer link stays editor |
+| Invitation tokens | only SHA-256 hashes are stored in `board_invitations` |
 | Realtime presence privacy (WS3 / D3 A) | `board_topic_id` rejects malformed/foreign/hostile topics without casting; `realtime.messages` RLS lets only that board's members read and track presence; non-members with the UUID, members of another board, and removed members are denied; members keep the board-row access used by Postgres Changes |
 | Board concurrency (WS5 / D7 A) | board version bumps only on visible content changes; stale board edits and stale tier reorders conflict instead of overwriting; `respace_tier` locks container rows and a concurrent move survives; guarded `reorder_tiers` keeps the expected-order check |
 | Ownership lifecycle (WS6 / D5 A + RESTRICT) | exactly one owner membership matches `boards.owner_id`; transfer is owner-only, atomic, and leaves the old owner as editor; duplicate/mismatched owners are rejected; owner-account deletion is blocked while a board is owned and succeeds after transfer |
-| Quotas and rate limits (WS8 / D8 C) | 500-friend and 30-tier caps hold under concurrent calls; 250 MB referenced-image cap accepts/rejects correctly; grandfathered boards keep data but cannot grow; 60 writes/min/user trips and resets; direct writes hit the same backstops |
-| Hosted migrations (2026-12-10) | all 17 migrations applied to `Ranked`; project started and ended with zero users, boards, activity, invitations, mutation-log rows, rate-limit rows, queue rows, and storage objects |
-| Hosted browser smoke (2026-12-10) | Chromium through local Vite against the hosted API: create board, six default tiers, add friends with/without a real image, signed-URL rendering, move in Classic, Iceberg view, reload persistence, edit friend/activity, viewer invitation, viewer→editor upgrade, two-session Presence, live row update, image replacement, mobile 390 px overflow check, remove friend/board; no console/page errors |
-| Hosted Realtime privacy (2026-12-10) | owner subscribed to the private `board:<id>` channel and saw Presence; an authenticated outsider and an unauthenticated client both got `Unauthorized: You do not have permissions to read from this Channel topic` |
-| Hosted storage cleanup (2026-12-10) | replaced/deleted images and the deleted board prefix were removed by the hosted worker; pending queue drained; test rows were cleared afterward |
-| Stranger sees no boards; editor can move cards; editor cannot create invitations, read invitations, delete the board, write members or activity directly | pass |
-| Viewer can read, cannot move, add friends, insert tiers or reorder tiers | pass |
-| Bogus token rejected; revoked token rejected; revoke-and-remove-members removes the editor and he loses access | pass |
-| Cross-board tier assignment and cross-board image path rejected | pass |
-| Layout RPC, tier reorder, tier delete, duplicate board, `anon` role has no table or function access | pass |
-| UI in headless Chromium against a **mocked** Supabase HTTP API: landing, create dialog, board load, 6 tiers + Not ranked, friend dialog, activity panel | pass |
-| Dragging a card to another tier sends the expected update; UI reflects it | pass |
-| Same data in Iceberg (card moved in Classic appears in the S layer; a drag in Iceberg sends the update) | pass |
-| Network failure: drag reverts, indicator shows "Not saved", toast appears | pass |
-| Mobile viewport (390 px): no horizontal overflow, dock layout, iceberg scaled | pass |
-| Light/dark theme toggle, no console errors | pass |
-| PNG export (Classic and Iceberg) downloads a correct image | pass |
+| Quotas and rate limits (WS8 / D8 C) | 500-friend and 30-tier caps hold under concurrent calls; the 250 MB referenced-image cap accepts/rejects correctly; grandfathered boards keep data but cannot grow; 60 writes/min/user trips and resets; direct writes hit the same backstops; 100-item `add_friends` cap and one write per retried request |
+| `git diff --check` (docs pass) | clean |
 
-## Not verified (needs a browser/device or hosting)
-- Supabase anonymous sign-in and the email-linking flow end-to-end in a hosted project. Anonymous sign-ins are now
-  enabled on the hosted `Ranked` project (2026-12-10), but the hosted smoke suite still uses disposable email users
-  and has not been re-run with anonymous sessions; email linking remains unverified.
-- Touch-drag on physical phones (the touch sensor is configured: 200 ms press-and-hold; not exercised on a device).
-- Deployment to Vercel/Netlify (no credentials configured). Use `docs/DEPLOYMENT.md` as the checklist.
-- Image CORS during PNG export with real pictures is not separately exercised; normal image rendering and signed
-  URLs are verified on hosted.
+## Local browser E2E (real local Supabase)
 
-Suggested manual check once deployed: create a board in one browser, open the invite link in a second browser (or a phone), move a
-card in each and confirm both update; change the title; upload pictures; revoke the link; open the board as a viewer and confirm it is read-only.
+Every run starts local Supabase, resets the database, and holds
+`/home/lance/.tmp/ranked-e2e.lock`. Never run Playwright outside the lock and never run
+`supabase stop` while another lane is using the stack.
+
+```bash
+./scripts/e2e-queue.sh                # every spec
+./scripts/e2e-queue.sh collaboration  # a subset
+```
+
+The queue runs desktop Chromium with `--workers=1`, then the mobile projects, and picks a
+free `E2E_PORT` because a dev server often owns 5173.
+
+| Spec | Tests | Coverage |
+|---|---|---|
+| `e2e/smoke.spec.ts` | 1 | landing → create board → six tiers → add friend → reload persists |
+| `e2e/collaboration.spec.ts` | 4 | two real contexts joined through `/join/:token`: owner↔editor moves within 2 s, presence dedupes tabs, offline rollback + reconnect resync, removal/deletion lockout |
+| `e2e/auth.spec.ts` | 6 | real GoTrue anonymous session and board ownership; email linking; sign-out; magic-link sign-in in a fresh context; existing-email path; invalid/expired link; bundle contains no service-role key |
+| `e2e/access-control.spec.ts` | 14 | invitation lifecycle/policy, viewer/editor/stranger boundaries, private presence, ownership transfer, owner-deletion `RESTRICT` |
+| `e2e/concurrency.spec.ts` | 12 | stale friend/title saves, independent moves, failed offline move + remote move, move vs respacing, stale tier reorder, stale undo (D3), failed undo keeps history (D4), lost-response retries, version-bump scope |
+| `e2e/board-editing.spec.ts` | 7 | tier CRUD/reorder, friend edits, stale-role delete, randomize/clear, undo/redo, cosmetic activity, no-op reorder |
+| `e2e/bulk-add.spec.ts` | 7 | 61/100 images, 101 capped with notice, failed batch/per-file cleanup queueing, retried add, reconnect save state (D2) |
+| `e2e/images.spec.ts` | 9 | real JPEG/PNG/WebP uploads + 900 px resize; private bucket; member/stranger/removed-member signed URLs; viewer/editor write boundary; no browser DELETE; `friend_deleted`/`image_replaced`/`board_deleted` queueing (including unseen rows); re-reference cancellation; board cascade; duplicate copy and source deletion; failed-copy destination queued; x-upsert/`add_friends`/`duplicate_board` retries; Classic + Iceberg PNG export with an off-screen picture and no CORS taint |
+| `e2e/mobile.spec.ts` | pending #9 | touch drag, 320/390 px layout, mobile dock, theme, reduced motion |
+
+**Merged-tree result (2026-12-10):** `./scripts/e2e-queue.sh` → **51 passed / 0 failed
+(5.5m)** for smoke, collaboration, auth, access-control, concurrency, board-editing, and
+bulk-add. The lane-level results before merge were: collaboration 4/4, auth 6/6,
+access-control 14/14, concurrency 12/12 (2 previously `fixme` D3/D4 tests now running),
+board-editing 7/7, bulk-add 7/7, images 9/9. The final queue re-runs `images` (and
+`mobile` when authored) on the merged tree.
+
+Notes:
+- **Auth local caveat:** `GOTRUE_MAILER_AUTOCONFIRM=true`, so linking a new email promotes
+  the guest immediately and sends no confirmation mail; the spec branches on that flag.
+  Magic-link and existing-email paths use real Mailpit mail. Enable
+  `[auth.email] enable_confirmations = true` in a coordinated stack change to exercise the
+  linking confirmation.
+- **Storage spec prerequisites:** `e2e/images.spec.ts` starts
+  `supabase functions serve cleanup-storage` itself and needs Docker (Supabase CLI + edge
+  runtime) plus `psql` and `E2E_DB_URL`.
+- **Realtime visibility:** returning to a tab hidden for more than 60 s remains a manual
+  browser check; Playwright cannot hold `document.hidden` deterministically. The `online`
+  resync path is covered by `e2e/collaboration.spec.ts`.
+- **Known client follow-ups:** the concurrency lane found two `BoardContext` defects (D3
+  stale undo, D4 failed undo consumed history); both are fixed in `3ed6437` and covered by
+  the unskipped tests. `rawMove`/`rawLayout` still force-restore their pre-write snapshot on
+  failure, and `updateBoard` still uses the `updated_at` +1/+2 optimistic-ordering device;
+  both are non-blocking follow-ups.
+
+## Hosted verification (schema through migration 05)
+
+The canonical **Ranked** project (`fdtgvcgrmctivtozorqz`) runs the pre-06 schema. The
+cleanup worker, reconcile cron, D1, and D2 are live; migrations 06–15 are pending #14.
+
+| Area | Result |
+|---|---|
+| Hosted deployment | schema through migration 05 applied; cleanup worker and cron deployed; bucket, RLS tables, and Realtime publication present |
+| Hosted cleanup worker and cron | minute cleanup and daily reconciliation scheduled; real upload → queue → delete and orphan → reconcile → delete both passed; cron requests returned HTTP 200 |
+| Hosted PostgREST API | a real auth user called `create_board`, `add_friends`, `add_tier`, `apply_friend_layout`, `reorder_tiers`, `create_invitation`, and `duplicate_board`; all replays returned the original result |
+| Hosted Realtime privacy | owner subscribed to the private `board:<id>` channel and saw Presence; an authenticated outsider and an unauthenticated client were denied |
+| Hosted storage cleanup | replaced/deleted images and the deleted board prefix were removed by the worker; pending queue drained; test rows cleared afterward |
+| Hosted browser smoke (2026-12-10) | Chromium through local Vite against the hosted API: create board, six tiers, add friends with/without a real image, signed-URL rendering, move in Classic, Iceberg, reload persistence, edits/activity, viewer invitation and upgrade, two-session Presence, live row update, image replacement, mobile 390 px check, remove friend/board; no console/page errors. Used disposable email users because the hosted anonymous flow was not re-run. |
+
+## Mocked UI checks (historical)
+
+These ran in headless Chromium against a mocked Supabase HTTP API before the real-stack
+Playwright suite existed. They are retained as mock-only evidence, not release proof: landing
+and create dialog, board load (six tiers + Not ranked), friend dialog, activity panel, drag
+update, Classic ↔ Iceberg consistency, network-failure rollback and "Not saved", 390 px
+layout, theme toggle, and PNG export.
+
+## Not verified
+
+- **Hosted migrations 06–15 and their behaviour (#14).** Invitation lock/policy, hardening
+  and retention, private Presence, board version/respace, ownership, cosmetic activity,
+  quotas, the storage delete policy, and the no-op reorder are local-only until #14 is
+  applied and checked. Apply 06–15, not just 06–13.
+- Supabase anonymous sign-in and email linking in a **hosted** project. They are verified
+  locally with real GoTrue + Mailpit; the hosted smoke still uses disposable email users.
+- Touch drag on **physical** phones. Automated mobile Chromium/WebKit coverage is tracked by
+  #9; a real device remains manual.
+- Deployment to Vercel/Netlify (#10); no canonical host or hosting credentials. Use
+  `docs/DEPLOYMENT.md`.
+- Hosted-origin CORS during PNG export. It is covered against local Storage by #5; repeat it
+  on the deployed origin after #14.
+- Realtime tab-visibility resync after a long hidden interval (manual browser check).
+- Self-serve account deletion: the `RESTRICT` policy is proven through the auth admin API,
+  but the app exposes no deletion screen.

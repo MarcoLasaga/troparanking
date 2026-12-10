@@ -9,8 +9,11 @@
 3. User actions update the reducer **optimistically**, call Supabase, then apply the server row. Server rows only replace local rows when
    `updated_at` is not older, so late echoes of earlier moves cannot revert newer state. Rows with an in-flight write ignore realtime updates.
 4. Failures: network errors are retried with exponential backoff; other errors roll the optimistic change back and show a toast.
-   The save indicator reflects confirmed persistence only.
-5. On reconnect, tab refocus after a long absence, and the browser `online` event, the bundle is refetched.
+   The save indicator reflects confirmed persistence only. A failed optimistic move restores its pre-write snapshot; a remote move that
+   lands inside that narrow window is reconciled by the next resync rather than being kept permanently.
+5. On reconnect, tab refocus after a long absence, and the browser `online` event, the bundle is refetched. A successful resync clears a
+   save error only when the last failure was transient, no write is in flight, and no write started during the fetch; a server-rejected
+   write stays **Not saved**. The `online` path is covered by E2E; long-hidden tab refocus remains a manual browser check.
 
 ## One dataset, two views
 `ClassicBoard` and `IcebergBoard` both render `friendsByTier` from the same state and share `BoardDnd` (dnd-kit) and `placeFriend`.
@@ -18,7 +21,15 @@ There is no per-view ranking state.
 
 ## Ordering
 Each friend has a fractional `position`. Dropping between two cards uses the midpoint. If the gap gets too small the container is respaced
-atomically through `apply_friend_layout` before placing.
+atomically through `apply_friend_layout` before placing. `respace_tier` locks the container's rows, so a move concurrent with respacing
+still survives.
+
+## Conflict safety
+`boards.version` is an optimistic-concurrency token for board metadata and is bumped only when visible content changes.
+Friend and tier content edits send the expected row version; a stale write is rejected and surfaced instead of overwriting a
+newer value. Tier undo/redo records the version its forward write produced and sends that expectation, so an undo after a
+remote edit conflicts rather than silently reverting the remote label; a failed undo stays on the history stack. Tier reorder
+sends the expected tier order and conflicts when another client reordered first. Moves remain last-writer-wins per card.
 
 ## Database
 - Security-definer helpers (`can_view`, `can_edit`, `is_owner`) keep RLS policies free of recursion.
@@ -54,7 +65,9 @@ replaced paths in `storage_cleanup_queue`; the scheduled `cleanup-storage` Edge 
 API with the service role, and retries failures with backoff. Board deletion queues every friend path
 before the cascade, and `auth.users` deletion reaches the same trigger. The worker also has an explicit
 `?reconcile=1` mode that compares `storage.objects` with `friends.image_path` and queues pre-existing
-orphans; it is opt-in so the minute-by-minute job stays cheap.
+orphans; it is opt-in so the minute-by-minute job stays cheap. Deletion is eventual: if the worker is not deployed and
+scheduled, queued objects remain in the private bucket. The browser has no DELETE policy on `storage.objects`; a failed
+per-file upload calls `request_storage_cleanup` so a path that may have been written is queued rather than deleted client-side.
 
 ## Iceberg
 `IcebergBoard` computes one continuous silhouette from a width profile over layer boundaries. Each layer clips its slice with a polygon whose top/bottom

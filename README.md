@@ -149,11 +149,11 @@ After deploying, in Supabase **Authentication -> URL Configuration** set **Site 
 
 | Piece | What it does |
 |---|---|
-| `boards`, `tiers`, `friends` | The shared ranking. `friends.tier_id = NULL` means Not ranked. Positions are fractional indexes, so two people moving different cards never overwrite each other. |
+| `boards`, `tiers`, `friends` | The shared ranking. `friends.tier_id = NULL` means Not ranked. Positions are fractional indexes, so two people moving different cards do not overwrite each other; automatic respacing locks the container so a move that races it still survives. |
 | `board_members` | Who may do what (owner / editor / viewer). Written only by SQL functions. Exactly one owner membership exists per board and must match `boards.owner_id`. |
-| `board_invitations` | Only a SHA-256 **hash** of each token is stored. Links last 72 hours by default (per-link override), can be capped at 1–100 joins, and can be revoked (optionally removing everyone who joined through them). |
+| `board_invitations` | Only a SHA-256 **hash** of each token is stored. Links last 72 hours by default (per-link override), can be capped at 1–100 joins, and can be revoked (optionally removing everyone who joined through them). The idempotency log briefly caches a replay result that includes the raw token for the newly created link; that log is never client-readable and is bounded by `prune_mutation_log`. |
 | `board_activity` | A cosmetic feed of recent changes, not an audit log. Genuinely server-verified friend/tier/member events are distinct; randomize, clear, restore and tier-reorder summaries are all one generic `layout_applied` action. |
-| `storage_cleanup_queue` | Removed/replaced image paths. A scheduled `cleanup-storage` Edge Function deletes them with the service role. A reconcile mode finds files orphaned before the queue existed. The browser never deletes files directly. |
+| `storage_cleanup_queue` | Removed/replaced image paths. A scheduled `cleanup-storage` Edge Function deletes them with the service role. A reconcile mode finds files orphaned before the queue existed. The browser never deletes files directly. Deletion is **eventual**: objects remain in the private bucket until the worker runs, so deploy and schedule it (step 7b). |
 | Storage bucket `friend-images` | Private. Images are shown through short-lived signed URLs, and only members of the board can sign them. |
 | Realtime channel `board:<id>` | Row changes + Presence. The channel is **private**; `realtime.messages` RLS only lets board members read or track presence. |
 
@@ -167,8 +167,8 @@ and **Load older activity** pages backwards by the stable `id` cursor. `board_ac
 object (16 KiB, Task 08), and `prune_board_activity(p_days)` (service-role only, 7–3650 days, default 365) is
 available for retention; see `supabase/snippets/board-activity-retention.sql.example`.
 
-Conflict handling: friend/tier edits carry a `version`; a stale save is rejected and the dialog tells you someone else
-changed it. Moves are last-writer-wins per card. After a reconnect the app refetches the board so nothing missed is lost.
+Conflict handling: friend/tier content edits and their undo/redo carry a `version`; a stale save is rejected and the
+dialog tells you someone else changed it, instead of overwriting the newer value. Moves are last-writer-wins per card. After a reconnect the app refetches the board so nothing missed is lost.
 Failed network writes are retried with backoff, then reverted in the UI and shown as **Not saved**; the "Saved" indicator
 only appears after the database confirmed the write. Mutating actions carry a request id, so a retry replays the first
 result instead of creating a second board/friend/tier/invitation; direct edits re-read the row after a lost response.
@@ -177,7 +177,7 @@ Uploads reuse the same generated path, so a retry does not fail with 409.
 ## Security model
 
 - The anon key in the browser can do nothing without a session; every table has RLS enabled and `anon` has no table privileges.
-- Knowing a board UUID grants nothing. Access requires a row in `board_members`, obtained through a valid invitation token.
+- Knowing a board UUID grants no rows, no images, and no presence. Access requires a row in `board_members`, obtained through a valid invitation token; the Realtime channel is private and its policies check membership.
 - The online avatars use a private Realtime channel (`board:<id>`) and `realtime.messages` RLS, so only members of that
   board can read or publish presence. Presence is cached per connection: removing a member takes effect when their
   channel reconnects or their JWT is refreshed, not instantly. Keep access tokens short-lived (Supabase's default is
