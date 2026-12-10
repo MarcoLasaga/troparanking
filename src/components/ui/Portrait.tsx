@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { colorForId } from '@/lib/colors';
 
 /** Local, neutral placeholder used when a friend has no picture yet. */
@@ -26,4 +27,22 @@ export function Avatar({ name, userId, size = 28, ring = true }: { name: string;
       {text}
     </span>
   );
+}
+
+/** Account avatar: falls back to initials when there is no profile picture. */
+export function UserAvatar({ name, userId, src, size = 28, ring = true }: { name: string; userId: string; src?: string; size?: number; ring?: boolean }) {
+  const [failed, setFailed] = useState(false);
+  if (src && !failed) {
+    return (
+      <img
+        src={src}
+        alt=""
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        className={`block shrink-0 rounded-full object-cover ${ring ? 'ring-2 ring-bg' : ''}`}
+        style={{ width: size, height: size }}
+      />
+    );
+  }
+  return <Avatar name={name} userId={userId} size={size} ring={ring} />;
 }
