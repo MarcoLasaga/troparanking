@@ -29,7 +29,7 @@ the E2E queue serially.
 | access | `verify-access` | `verify/invitations-access` | #7, #18, #19 | `src/components/board/ShareDialog.tsx`, join/member UI, `e2e/access-control.spec.ts` | running |
 | concurrency | `verify-concurrency` | `verify/board-concurrency` | #8 | `e2e/concurrency.spec.ts` (implementation already landed) | queued (wave 2) |
 | mobile | `verify-mobile` | `verify/mobile-touch` | #9 | `e2e/mobile.spec.ts`, layout/CSS components | queued (wave 2) |
-| editing | `verify-editing` | `verify/board-editing` | #13, #20 | `e2e/board-editing.spec.ts`, tier/friend dialogs, `src/lib/describeActivity.ts` | running |
+| editing | `verify-editing` | `verify/board-editing` | #13, #20 | `e2e/board-editing.spec.ts`, tier/friend dialogs, `src/lib/describeActivity.ts` | reported (`d6e30e3`) |
 
 Implementations for #8, #18, #19, #20 and most of #21 are already committed. Those lanes
 verify and close the gap; they do not re-implement.
@@ -84,6 +84,14 @@ verify and close the gap; they do not re-implement.
 6. #10 deployed verification.
 7. Close #17, then #1.
 
+## Open defects
+
+- **D1 — no-op `reorder_tiers` logs `layout_applied` (#20, found by the editing lane).**
+  Migration 12/13 updates and logs unconditionally, so calling the RPC with the current
+  order writes one activity row. The editor UI never sends that call today. Fix in the
+  migration owner with `if v_current is distinct from p_order then ... end if;`, then
+  remove the `test.fixme` in `e2e/board-editing.spec.ts` and re-run it.
+
 ## Serial E2E queue
 
 After merging, run the queue from the integration branch:
@@ -94,7 +102,9 @@ After merging, run the queue from the integration branch:
 ```
 
 It runs the desktop specs in one Playwright invocation with `--workers=1`, then the
-mobile spec, holding `/home/lance/.tmp/ranked-e2e.lock` for each run.
+mobile spec, holding `/home/lance/.tmp/ranked-e2e.lock` for each run. It picks a free
+`E2E_PORT` automatically because a developer dev server often owns 5173; pass
+`E2E_PORT=<port>` to override.
 
 ## Dispatches
 

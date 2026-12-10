@@ -15,6 +15,14 @@ cd "$ROOT"
 
 LOCK=${E2E_QUEUE_LOCK:-/home/lance/.tmp/ranked-e2e.lock}
 
+# A developer dev server often owns 5173. Pick an ephemeral free port unless the
+# caller set one.
+if [[ -z "${E2E_PORT:-}" ]]; then
+  E2E_PORT=$(node -e 'const s=require("node:net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close();})')
+fi
+export E2E_PORT
+echo "[queue] using E2E_PORT=$E2E_PORT"
+
 # Intended order. Later specs (bulk-add, first-run) appear automatically once authored.
 DESKTOP=(
   e2e/smoke.spec.ts
