@@ -64,14 +64,14 @@ free `E2E_PORT` because a dev server often owns 5173.
 |---|---|---|
 | `e2e/smoke.spec.ts` | 1 | landing → create board → six tiers → add friend → reload persists |
 | `e2e/collaboration.spec.ts` | 4 | two real contexts joined through `/join/:token`: owner↔editor moves within 2 s, presence dedupes tabs, offline rollback + reconnect resync, removal/deletion lockout |
-| `e2e/auth.spec.ts` | 6 | real GoTrue anonymous session and board ownership; email linking; sign-out; magic-link sign-in in a fresh context; existing-email path; invalid/expired link; bundle contains no service-role key |
+| `e2e/auth.spec.ts` | 6 | real GoTrue anonymous session and board ownership; Google sign-in page; cancelled and identity-conflict redirect fragments; provider redirect when Google credentials are configured (skipped otherwise); bundle contains no service-role key |
 | `e2e/access-control.spec.ts` | 14 | invitation lifecycle/policy, viewer/editor/stranger boundaries, private presence, ownership transfer, owner-deletion `RESTRICT` |
 | `e2e/concurrency.spec.ts` | 12 | stale friend/title saves, independent moves, failed offline move + remote move, move vs respacing, stale tier reorder, stale undo (D3), failed undo keeps history (D4), lost-response retries, version-bump scope |
 | `e2e/board-editing.spec.ts` | 7 | tier CRUD/reorder, friend edits, stale-role delete, randomize/clear, undo/redo, cosmetic activity, no-op reorder |
 | `e2e/bulk-add.spec.ts` | 7 | 61/100 images, 101 capped with notice, failed batch/per-file cleanup queueing, retried add, reconnect save state (D2) |
 | `e2e/images.spec.ts` | 9 | real JPEG/PNG/WebP uploads + 900 px resize; private bucket; member/stranger/removed-member signed URLs; viewer/editor write boundary; no browser DELETE; `friend_deleted`/`image_replaced`/`board_deleted` queueing (including unseen rows); re-reference cancellation; board cascade; duplicate copy and source deletion; failed-copy destination queued; x-upsert/`add_friends`/`duplicate_board` retries; Classic + Iceberg PNG export with an off-screen picture and no CORS taint |
 | `e2e/first-run.spec.ts` | 1 | **release gate (#12):** new guest owner → board → ten real PNG photos through bulk add → editor invite → second anonymous context joins with a display name → move reaches the owner within 2 s → Classic/Iceberg consistency → reload persists both moves → `Saved` → no console errors. Board creation to observed move: **10.6 s** (limit 300 s) |
-| `e2e/mobile.spec.ts` | 5 per project | touch drag (CDP on Chromium, `document.createTouch` on WebKit) with persistence and tap-vs-drag; 320/390 px overflow across landing, boards, Classic, Iceberg, dialogs, activity, and dock; dock actions; dark/light theme persistence; reduced motion. Mobile Chromium passed 5/5 locally before the CI-only policy; WebKit must be confirmed by the CI `E2E` workflow (see below) |
+| `e2e/mobile.spec.ts` | 5 per project | touch drag (CDP on Chromium, `document.createTouch` on WebKit) with persistence and tap-vs-drag; 320/390 px overflow across landing, boards, Classic, Iceberg, dialogs, activity, and dock; dock actions; dark/light theme persistence; reduced motion. CI run `48581316141`: **5/5 on mobile Chromium and 5/5 on mobile WebKit** |
 
 **Release gate (#12):**
 
@@ -79,22 +79,30 @@ free `E2E_PORT` because a dev server often owns 5173.
 flock /home/lance/.tmp/ranked-e2e.lock -c 'npm run test:e2e:first-run'
 ```
 
-**Merged-tree result (2026-12-10):** `./scripts/e2e-queue.sh` → **51 passed / 0 failed
-(5.5m)** for smoke, collaboration, auth, access-control, concurrency, board-editing, and
-bulk-add; `first-run` passed separately at 10.6 s measured / 18.0 s wall. The lane-level results before merge were: collaboration 4/4, auth 6/6,
-access-control 14/14, concurrency 12/12 (2 previously `fixme` D3/D4 tests now running),
-board-editing 7/7, bulk-add 7/7, images 9/9. The final queue re-runs `images` (and
-`mobile` when authored) on the merged tree.
+**CI result (2026-12-10):**
+[run 48581316141](https://github.com/MarcoLasaga/troparanking/actions/runs/48581316141) on
+`ubuntu-24.04`, Node 22: **35 passed per shard, 0 failed** in the two-shard matrix. Shards
+run `desktop-chromium` plus `mobile-chromium` and `mobile-webkit` for `mobile.spec.ts`.
+This covers smoke, collaboration, images, auth, access-control, concurrency, board-editing,
+bulk-add, first-run, and both mobile projects.
+
+Local merged-tree evidence collected before the CI-only policy remains: `./scripts/e2e-queue.sh`
+→ **51/51**, then **61/61** including images and first-run; `first-run` measured 10.6 s
+locally and **3.2 s** in CI. Lane results before merge: collaboration 4/4, auth 6/6,
+access-control 14/14, concurrency 12/12, board-editing 7/7, bulk-add 7/7, images 9/9,
+mobile Chromium 5/5.
 
 Notes:
-- **Auth local caveat:** `GOTRUE_MAILER_AUTOCONFIRM=true`, so linking a new email promotes
-  the guest immediately and sends no confirmation mail; the spec branches on that flag.
-  Magic-link and existing-email paths use real Mailpit mail. Enable
-  `[auth.email] enable_confirmations = true` in a coordinated stack change to exercise the
-  linking confirmation.
-- **Storage spec prerequisites:** `e2e/images.spec.ts` starts
-  `supabase functions serve cleanup-storage` itself and needs Docker (Supabase CLI + edge
-  runtime) plus `psql` and `E2E_DB_URL`.
+- **Auth provider coverage:** the local stack has no Google OAuth credentials unless
+  `[auth.external.google]` and `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_SECRET` are set, so the
+  provider-redirect test skips in CI. Guest sessions, the sign-in screen, redirect-fragment
+  errors, and the identity-conflict fallback run everywhere. The full Google consent round trip
+  is manual.
+- **Storage spec prerequisites:** `scripts/e2e-run.mjs` seeds
+  `supabase/functions/.env` with the test `CLEANUP_SECRET` before `supabase start`, so the
+  auto-served functions runtime accepts the worker calls; if a stack was started without it,
+  the spec starts `supabase functions serve cleanup-storage` itself. Needs Docker (Supabase
+  CLI + edge runtime), `psql`, and `E2E_DB_URL`.
 - **Realtime visibility:** returning to a tab hidden for more than 60 s remains a manual
   browser check; Playwright cannot hold `document.hidden` deterministically. The `online`
   resync path is covered by `e2e/collaboration.spec.ts`.
@@ -123,7 +131,7 @@ the post-deploy checklist in `docs/DEPLOYMENT.md` passed.
 | Hosted Realtime privacy | **Allow public access** confirmed **OFF** on 2026-12-10, so Realtime Authorization enforces the private channel policies; owner subscribed to the private `board:<id>` channel and saw Presence; an authenticated outsider and an unauthenticated client were denied |
 | Hosted storage cleanup | replaced/deleted images and the deleted board prefix were removed by the worker; pending queue drained; test rows cleared afterward |
 | Hosted browser smoke (2026-12-10) | Chromium through local Vite against the hosted API: create board, six tiers, add friends with/without a real image, signed-URL rendering, move in Classic, Iceberg, reload persistence, edits/activity, viewer invitation and upgrade, two-session Presence, live row update, image replacement, mobile 390 px check, remove friend/board; no console/page errors |
-| Deployed build (2026-12-10) | https://troparanking.vercel.app: deep links and `Referrer-Policy`, bundle key scan, board defaults, real image upload and refresh, Classic + Iceberg persistence, two-session Realtime and Presence, viewer read-only then editor upgrade, replaced/board-deleted objects removed by the hosted worker, 390 px overflow, no console/page errors; anonymous guests (no disposable email users) |
+| Deployed build (2026-12-10) | https://troparanking.vercel.app: deep links and `Referrer-Policy`, bundle key scan, board defaults, real image upload and refresh, Classic + Iceberg persistence, two-session Realtime and Presence, viewer read-only then editor upgrade, replaced/board-deleted objects removed by the hosted worker, 390 px overflow, no console/page errors; anonymous guests (no disposable accounts) |
 
 ## Mocked UI checks (historical)
 
@@ -140,14 +148,8 @@ layout, theme toggle, and PNG export.
   hardening/retention, private Presence, board version/respace, ownership, cosmetic-activity,
   and quota/rate-limit behaviour still need their hosted checks recorded. Quotas and rate
   limits are tracked by #21.
-- Hosted **email** sign-in and linking. Anonymous guest sessions are verified on the
-  deployment; the magic-link/email-linking path is verified locally against real GoTrue +
-  Mailpit only.
-- **WebKit mobile coverage in CI.** `e2e/mobile.spec.ts` is authored for both mobile
-  projects, but the `E2E` workflow must install WebKit and run
-  `--project=mobile-chromium --project=mobile-webkit e2e/mobile.spec.ts`; until that run is
-  green, treat WebKit as pending. Mobile Chromium passed 5/5 locally before the repo moved to
-  CI-only browser coverage.
+- Hosted **Google** sign-in and guest linking. Anonymous guest sessions are verified on the
+  deployment; the full Google round trip needs a real Google account and is manual.
 - Touch drag on **physical** phones. Emulation is not hardware coverage; press-and-hold
   ergonomics, overscroll, safe areas, virtual-keyboard resize, and screen-reader drags stay
   manual.

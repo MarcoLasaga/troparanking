@@ -28,7 +28,7 @@ the E2E queue serially.
 | auth | `verify-auth` | `verify/anonymous-auth` | #6 | `src/hooks/useAuth.tsx`, `src/pages/SignInPage.tsx`, `e2e/auth.spec.ts` | verified (`375db2f`; lane 6/6; queue 51/51) |
 | access | `verify-access` | `verify/invitations-access` | #7, #18, #19 | `src/components/board/ShareDialog.tsx`, join/member UI, `e2e/access-control.spec.ts` | verified (`d168c41`; queue 33/33) |
 | concurrency | `verify-concurrency` | `verify/board-concurrency` | #8 | `e2e/concurrency.spec.ts` (implementation already landed) | verified (`dee3223`; D3/D4 fixed `3ed6437`; queue 51/51) |
-| mobile | `verify-mobile` | `verify/mobile-touch` | #9 | `e2e/mobile.spec.ts`, layout/CSS components | merged (`fd97a5b`; Chromium 5/5; WebKit pending CI `E2E` run) |
+| mobile | `verify-mobile` | `verify/mobile-touch` | #9 | `e2e/mobile.spec.ts`, layout/CSS components | verified (`fd97a5b`; CI 5/5 Chromium + 5/5 WebKit) |
 | editing | `verify-editing` | `verify/board-editing` | #13, #20 | `e2e/board-editing.spec.ts`, tier/friend dialogs, `src/lib/describeActivity.ts` | verified (`7115ccf`; D1 fixme removed; queue 33/33) |
 
 Implementations for #8, #18, #19, #20 and most of #21 are already committed. Those lanes
@@ -131,8 +131,15 @@ mobile spec, holding `/home/lance/.tmp/ranked-e2e.lock` for each run. It picks a
 - Run 3, with storage + the release gate: **61 passed / 0 failed (6.8m)**. Specs: smoke (1),
   collaboration (4), images (9), auth (6), access-control (14), concurrency (12),
   board-editing (7), bulk-add (7), first-run (1).
-- Run 4 is **CI-only** under the new agent policy: the `E2E` workflow must install WebKit and
-  run `mobile-chromium` + `mobile-webkit` for #9. No further local Playwright runs.
+- Run 4 is **CI-only** under the new agent policy. The `E2E` workflow runs
+  `desktop-chromium` plus `mobile-chromium` and `mobile-webkit` (mobile specs only), installs
+  psql, and pins `ubuntu-24.04` / Node 22.
+  [Run 48581316141](https://github.com/MarcoLasaga/troparanking/actions/runs/48581316141):
+  **35 passed per shard, 0 failed**, including 5/5 mobile Chromium and 5/5 mobile WebKit.
+- The CI-only policy also exposed and fixed: a missed `board_members` INSERT when a peer
+  joins before the owner's channel is `SUBSCRIBED` (now resynced on every subscribe), the
+  auto-served functions runtime missing `CLEANUP_SECRET`, and the preview build removing the
+  `/src/lib/api.ts` test import (now a build-time `VITE_E2E_HOOK` seam).
 - **#12 release gate:** `npm run test:e2e:first-run` passed on the integration tree.
   Measured board creation → owner observing the editor's move: **10.6 s** (limit 300 s).
 
