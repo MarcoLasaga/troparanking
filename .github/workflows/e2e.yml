@@ -13,7 +13,7 @@ concurrency:
 jobs:
   verify:
     name: Verify build and types
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
       CI: true
@@ -53,7 +53,7 @@ jobs:
     # total in sync automatically via strategy.job-total.
     name: Playwright (${{ matrix.shard }}/${{ strategy.job-total }})
     needs: verify
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
       fail-fast: false
