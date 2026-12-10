@@ -122,7 +122,9 @@ select public.test_assert(
   'apply_friend_layout never writes a forgeable ranking action');
 
 -- ------------------------------------------------------- reorder_tiers replay
-select array_agg(id order by position) as tier_order
+-- Reverse the order so the first call is a real change; a no-op reorder is
+-- deliberately not logged (see activity.sql).
+select array_agg(id order by position desc) as tier_order
   from public.tiers where board_id = :'board1' \gset
 select public.reorder_tiers(:'board1', :'tier_order', 'aaaaaaaa-0000-4000-8000-000000000007');
 select public.reorder_tiers(:'board1', :'tier_order', 'aaaaaaaa-0000-4000-8000-000000000007');

@@ -87,6 +87,10 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
   const [save, setSave] = useState<SaveState>('saved');
   const inflight = useRef(0);
   const lastFailed = useRef(false);
+  const lastFailureTransient = useRef(false);
+  // Increments whenever a write starts. A load captures it so a successful
+  // resync cannot overwrite a write that began (or failed) while it was loading.
+  const writeEpoch = useRef(0);
   const undoStack = useRef<HistoryEntry[]>([]);
   const redoStack = useRef<HistoryEntry[]>([]);
   const [activityHasMore, setActivityHasMore] = useState(true);
@@ -94,11 +98,26 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
   const [, bump] = useReducer((x: number) => x + 1, 0);
 
   // ---------------------------------------------------------------- loading
-  const load = useCallback(async () => {
+  const load = useCallback(async (clearSave = false) => {
+    const epoch = writeEpoch.current;
     try {
       const bundle = await withRetry(() => api.fetchBoardBundle(boardId));
       dispatch({ type: 'loaded', bundle });
       setActivityHasMore(bundle.activity.length >= api.ACTIVITY_PAGE_SIZE);
+      // A successful reconnect/resync means the board now reflects the server.
+      // Only clear a transient (network) failure: a server-rejected write is a
+      // genuine failure and should stay visible. Never overwrite a write that
+      // started, failed, or is still in flight while this fetch was running.
+      if (
+        clearSave
+        && writeEpoch.current === epoch
+        && inflight.current === 0
+        && (!lastFailed.current || lastFailureTransient.current)
+      ) {
+        lastFailed.current = false;
+        lastFailureTransient.current = false;
+        setSave('saved');
+      }
     } catch (e) {
       const err = toAppError(e);
       const accessLost = err.code === 'notfound' || err.code === 'permission';
@@ -116,6 +135,9 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
     setActivityLoading(false);
     boardVersion.current = null;
     boardWrite.current = Promise.resolve();
+    lastFailed.current = false;
+    lastFailureTransient.current = false;
+    setSave('saved');
     void load();
   }, [boardId, load]);
 
@@ -126,7 +148,7 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
 
   const { connection, presence } = useBoardRealtime({
     boardId, userId: user?.id ?? null, presenceName: selfMember?.display_name ?? displayName,
-    enabled: state.status === 'ready', dispatch, pending, onResync: () => void load(),
+    enabled: state.status === 'ready', dispatch, pending, onResync: () => void load(true),
   });
 
   // ---------------------------------------------------------------- derived
@@ -159,14 +181,17 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
 
   // ---------------------------------------------------------- save tracking
   const track = useCallback(async <T,>(p: Promise<T>): Promise<T> => {
+    writeEpoch.current += 1;
     inflight.current += 1;
     setSave('saving');
     try {
       const r = await p;
       lastFailed.current = false;
+      lastFailureTransient.current = false;
       return r;
     } catch (e) {
       lastFailed.current = true;
+      lastFailureTransient.current = toAppError(e).code === 'network';
       throw e;
     } finally {
       inflight.current -= 1;
@@ -605,7 +630,7 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
 
   const actions = useMemo<BoardActions>(() => ({
     placeFriend, addFriends, addFriendByName, updateFriend, replaceFriendImage, removeFriend, addTier, updateTier, removeTier, moveTier,
-    updateBoard, randomizeUnranked, clearRankings, undo, redo, resync: load,
+    updateBoard, randomizeUnranked, clearRankings, undo, redo, resync: () => load(true),
   }), [placeFriend, addFriends, addFriendByName, updateFriend, replaceFriendImage, removeFriend, addTier, updateTier, removeTier, moveTier,
     updateBoard, randomizeUnranked, clearRankings, undo, redo, load]);
 

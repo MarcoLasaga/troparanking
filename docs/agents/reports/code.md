@@ -194,3 +194,84 @@ Add to the quota/limits row or as new rows:
 The existing README/SPEC limits (500 friends, 30 tiers, 250 MB, 60 writes/min,
 100 per bulk add) already match the code after this lane; #16 should verify them
 rather than rewrite them.
+
+## Follow-up (2026-12-10): D1 no-op reorder and D2 reconnect save state
+
+### D1 — no-op `reorder_tiers` logged `layout_applied`
+
+- Added `supabase/migrations/20261210000015_reorder_tiers_noop.sql` instead of
+  editing migration 13, so #14's hosted history stays append-only (14 has
+  already been prepared for hosted apply).
+- The 4-argument `reorder_tiers` now compares `v_current` with `p_order`. When
+  they match it does not rewrite positions, does not call `log_activity`, and
+  still calls `finish_mutation`, so a retry with the same request id replays a
+  completed no-op instead of failing with `mutation_incomplete`. The 3-argument
+  compatibility function delegates to the same guarded version.
+- Coverage:
+  - `supabase/tests/activity.sql` now reverses the order for the real reorder
+    (so the replay test still has a real summary to deduplicate), then asserts a
+    same-order reorder adds no `layout_applied` row and leaves positions alone,
+    and that a same-request-id retry of the no-op still logs nothing.
+  - `supabase/tests/idempotency.sql` now reverses the order for its
+    `reorder_tiers` replay test. It previously used the current order, so it was
+    accidentally relying on the no-op logging a summary.
+- `supabase/setup.sql` regenerated (19 migrations).
+
+### D2 — save indicator stayed “Not saved” after reconnect/resync
+
+- `src/hooks/BoardContext.tsx`:
+  - `load()` accepts `clearSave`; the reconnect/`online`/visibility path and the
+    explicit `resync` action pass `true`.
+  - A successful resync sets the indicator to `saved` only when no write is in
+    flight, no write started/failed during the fetch (write epoch guard), and
+    the preceding failure was transient (`network`). A server-rejected failure
+    stays `error`, so a genuine failure is not masked.
+  - Switching boards resets the save refs/state to `saved`.
+  - `track()` records whether the last failure was transient.
+- Regression coverage: `e2e/bulk-add.spec.ts` now has
+  “a successful reconnect resync clears a transient save error”: it forces an
+  offline write (indicator → `Not saved`), restores the network, waits for the
+  resync (indicator → `Saved`), and asserts the failed friend was not created.
+  The complementary negative case (a server-rejected write staying `Not saved`
+  after a resync) is covered by the condition above; no separate spec file was
+  added outside this lane’s ownership.
+
+### Validation after the follow-up
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | pass |
+| `npm run typecheck:e2e` | pass |
+| `npm run build` | pass (2063 modules) |
+| `npm run test:sql` | all checks passed on `postgres:16-alpine` |
+| `PG_IMAGE=postgres:17-alpine npm run test:sql` | all checks passed on `postgres:17-alpine` |
+| Locked E2E `e2e/bulk-add.spec.ts` | **7 passed / 0 failed** (1.7m) |
+
+### #14 must apply
+
+Migrations `20261210000013_quotas.sql`, `20261210000014_storage_delete_policy.sql`,
+and **`20261210000015_reorder_tiers_noop.sql`** in order. Migration 15 only
+replaces `reorder_tiers`; it relies on the grants from migrations 12/13.
+
+### Proposed #16 doc text for the follow-up
+
+**README / SPEC (layout activity):**
+
+> A tier reorder that matches the current order is a no-op: no positions are
+> rewritten and no `layout_applied` activity row is written. The request still
+> records a completed idempotency result, so a retry with the same request id
+> replays cleanly.
+
+**ARCHITECTURE (save state):**
+
+> `load()` is used for initial loads, reconnect/online resyncs, and the explicit
+> Resync action. Only the resync paths clear a save error, and only when the
+> last failure was transient (network), no write is in flight, and no write
+> started or failed while the reload was running. A server-rejected write stays
+> `Not saved` until a later write succeeds. This prevents a reconnect from
+> hiding a real rejection while still clearing the offline state.
+
+**TESTING:**
+
+> | Tier reorder no-op (#20) | same-order `reorder_tiers` writes no `layout_applied` row, leaves positions unchanged, and a same-request-id retry logs nothing (`supabase/tests/activity.sql`, `supabase/tests/idempotency.sql`) |
+> | Reconnect save state (#4) | offline write shows `Not saved`; restoring the network resyncs and returns to `Saved` without creating the failed friend (`e2e/bulk-add.spec.ts`) |

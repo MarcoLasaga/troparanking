@@ -403,3 +403,41 @@ test('a failed individual upload queues the written object instead of orphaning 
     await guest.context.close();
   }
 });
+
+test('a successful reconnect resync clears a transient save error', async ({ browser }) => {
+  const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const title = `Reconnect ${suffix}`;
+  const guest = await newGuestPage(browser, { displayName: `Reconnect owner ${suffix}` });
+  let boardId: string | null = null;
+
+  try {
+    boardId = await createBoardViaRpc(guest.page, {
+      name: `Reconnect ${suffix}`,
+      title,
+      displayName: `Reconnect owner ${suffix}`,
+    });
+
+    const indicator = guest.page.locator('[data-testid="save-state"]:visible').first();
+    await expect(indicator).toHaveAttribute('data-state', 'saved');
+
+    await guest.context.setOffline(true);
+    const dialog = await openAddFriends(guest.page);
+    await dialog.getByLabel('Name', { exact: true }).fill(`Offline ${suffix}`);
+    await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+
+    await expect(indicator).toHaveAttribute('data-state', 'error', { timeout: 30_000 });
+    await expect(guest.page.getByText('Not saved. You appear to be offline.').first()).toBeVisible();
+
+    await guest.context.setOffline(false);
+    await expect(indicator).toHaveAttribute('data-state', 'saved', { timeout: 30_000 });
+
+    if (isLocalMode()) {
+      expect(await countRows('friends', { board_id: boardId, name: `Offline ${suffix}` })).toBe(0);
+    }
+  } finally {
+    if (isLocalMode()) {
+      await cleanupBoardAndUser(boardId, guest.session.userId);
+    }
+    await guest.context.close();
+  }
+});
