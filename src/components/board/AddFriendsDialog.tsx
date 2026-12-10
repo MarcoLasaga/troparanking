@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, Check, ImagePlus, Loader2, UserPlus, X } from 'lucide-react';
 import { useBoard, type UploadItemState } from '@/hooks/BoardContext';
 import { Dialog } from '@/components/ui/Dialog';
@@ -105,10 +105,14 @@ export function AddFriendsDialog({ open, onClose }: { open: boolean; onClose: ()
     } catch { /* toast shown */ }
   };
 
+  const closeIfIdle = useCallback(() => {
+    if (!busy) onClose();
+  }, [busy, onClose]);
+
   return (
     <Dialog
       open={open}
-      onClose={() => { if (!busy) onClose(); }}
+      onClose={closeIfIdle}
       title="Add friends"
       description={'Pick up to ' + MAX_BATCH + ' pictures at a time. Each one becomes a friend in Not ranked.'}
       size="lg"

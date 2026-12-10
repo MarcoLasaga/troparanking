@@ -18,11 +18,15 @@ const widths = { sm: 'sm:max-w-sm', md: 'sm:max-w-lg', lg: 'sm:max-w-2xl' };
 
 export function Dialog({ open, onClose, title, description, children, footer, size = 'md' }: Props) {
   const panel = useRef<HTMLDivElement>(null);
-  const previous = useRef<HTMLElement | null>(null);
+  // Keep the latest callback without making it an effect dependency: callers
+  // often pass an inline function, and re-running this effect would steal focus
+  // from the field the user is typing in on every keystroke.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
-    previous.current = document.activeElement as HTMLElement | null;
+    const previous = document.activeElement as HTMLElement | null;
     const original = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const t = setTimeout(() => {
@@ -31,7 +35,7 @@ export function Dialog({ open, onClose, title, description, children, footer, si
     }, 30);
 
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.stopPropagation(); onClose(); }
+      if (e.key === 'Escape') { e.stopPropagation(); onCloseRef.current(); }
       if (e.key === 'Tab' && panel.current) {
         const f = panel.current.querySelectorAll<HTMLElement>(
           'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
@@ -47,9 +51,9 @@ export function Dialog({ open, onClose, title, description, children, footer, si
       clearTimeout(t);
       document.body.style.overflow = original;
       document.removeEventListener('keydown', onKey);
-      previous.current?.focus?.();
+      previous?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   return createPortal(
     <AnimatePresence>

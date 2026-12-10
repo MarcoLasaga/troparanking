@@ -119,6 +119,40 @@ async function waitForQueuedCleanup(boardId: string, want: number): Promise<Clea
   throw new Error(`expected ${want} queued cleanup rows for ${boardId}, found ${seen.size}`);
 }
 
+test('typing a friend name does not move focus on each character', async ({ browser }) => {
+  const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const guest = await newGuestPage(browser, { displayName: `Focus owner ${suffix}` });
+  let boardId: string | null = null;
+
+  try {
+    boardId = await createBoardViaRpc(guest.page, {
+      name: `Focus ${suffix}`,
+      title: `Focus ${suffix}`,
+      displayName: `Focus owner ${suffix}`,
+    });
+
+    const dialog = await openAddFriends(guest.page);
+    await chooseImages(dialog, 1, 'focus');
+
+    // Controlled inputs re-render the dialog on every keystroke. That must not
+    // re-run the dialog's focus management and pull focus back to the trigger.
+    const rowName = dialog.locator('ul').getByLabel('Name', { exact: true }).first();
+    await rowName.pressSequentially('Focus Test');
+    await expect(rowName).toBeFocused();
+    await expect(rowName).toHaveValue('Focus Test');
+
+    const quickName = dialog.getByPlaceholder('Name');
+    await quickName.pressSequentially('Quick Fix');
+    await expect(quickName).toBeFocused();
+    await expect(quickName).toHaveValue('Quick Fix');
+  } finally {
+    if (isLocalMode()) {
+      await cleanupBoardAndUser(boardId, guest.session.userId);
+    }
+    await guest.context.close();
+  }
+});
+
 test('61 selected images are all accepted and persist after reload', async ({ browser }) => {
   const suffix = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   const title = `Bulk 61 ${suffix}`;
