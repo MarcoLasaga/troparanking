@@ -119,6 +119,19 @@ function hideLinkedServiceVersions() {
   };
 }
 
+const CLEANUP_SECRET = process.env.E2E_CLEANUP_SECRET || 'ranked-e2e-cleanup-secret';
+
+/**
+ * A fresh `supabase start` can auto-serve the functions in `supabase/functions`
+ * before the storage spec starts its own runtime. Give that runtime the test
+ * secret up front; otherwise every cleanup-storage call returns 403.
+ */
+function writeFunctionsEnv() {
+  const dir = path.join(root, 'supabase', 'functions');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, '.env'), `CLEANUP_SECRET=${CLEANUP_SECRET}\n`, 'utf8');
+}
+
 function localEnv() {
   if (process.env.E2E_BASE_URL) {
     throw new Error(
@@ -127,6 +140,7 @@ function localEnv() {
   }
   assertNoHostedSupabaseEnv(process.env);
 
+  writeFunctionsEnv();
   console.log('[e2e] starting local Supabase...');
   runSupabase(['start']);
 
@@ -153,6 +167,7 @@ function localEnv() {
     E2E_SUPABASE_SERVICE_ROLE_KEY: serviceRoleKey,
     E2E_MAILPIT_URL: mailpitUrl,
     E2E_DB_URL: values.DB_URL ?? '',
+    E2E_CLEANUP_SECRET: CLEANUP_SECRET,
   };
   // Never let a developer's Vite variables leak into the test server.
   delete env.VITE_SUPABASE_URL;
