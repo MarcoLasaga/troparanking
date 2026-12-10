@@ -435,7 +435,7 @@ test.describe('board concurrency', () => {
     }
   });
 
-  test.fixme('a failed undo keeps its history entry (D4: BoardContext.undo pops before the write)', async ({
+  test('a failed undo keeps its history entry (D4)', async ({
     browser,
   }) => {
     const pair = await openEditorPair(browser, 'undo history');
@@ -469,7 +469,7 @@ test.describe('board concurrency', () => {
     }
   });
 
-  test.fixme('undo after a remote tier edit is rejected (D3: it applies with the latest version)', async ({
+  test('undo after a remote tier edit is rejected (D3)', async ({
     browser,
   }) => {
     const pair = await openEditorPair(browser, 'undo vs remote');

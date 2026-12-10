@@ -482,15 +482,29 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
     try {
       const row = await track(withRetry(() => api.updateTier(id, patch, cur.version)));
       dispatch({ type: 'tier', tier: row });
-      const apply = async (p: typeof before) => {
-        // Undo/redo must pass the version currently on the server, so a newer
-        // edit wins with a clear conflict instead of being overwritten.
+      // The version this entry last wrote. Undo/redo send that exact
+      // expectation: if another client edited the tier in between, the version
+      // no longer matches and the write conflicts instead of silently
+      // overwriting the newer remote value.
+      let expected = row.version;
+      const apply = async (p: typeof before, expectedVersion: number) => {
         const latest = stateRef.current.tiers.find((t) => t.id === id) ?? row;
         dispatch({ type: 'tier', tier: { ...latest, ...p }, force: true });
-        const r = await track(withRetry(() => api.updateTier(id, p, latest.version)));
-        dispatch({ type: 'tier', tier: r });
+        try {
+          const r = await track(withRetry(() => api.updateTier(id, p, expectedVersion)));
+          dispatch({ type: 'tier', tier: r });
+          return r;
+        } catch (e) {
+          // Surface the version that is actually on the client after a rejected
+          // write, rather than leaving the optimistic label in place.
+          dispatch({ type: 'tier', tier: latest, force: true });
+          throw e;
+        }
       };
-      record({ undo: () => apply(before), redo: () => apply({ ...before, ...patch }) });
+      record({
+        undo: async () => { expected = (await apply(before, expected)).version; },
+        redo: async () => { expected = (await apply({ ...before, ...patch }, expected)).version; },
+      });
     } catch (e) {
       dispatch({ type: 'tier', tier: cur, force: true });
       fail(e);
@@ -616,7 +630,7 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
     const e = undoStack.current.pop();
     if (!e) return;
     bump();
-    try { await e.undo(); redoStack.current.push(e); } catch (err) { fail(err); }
+    try { await e.undo(); redoStack.current.push(e); } catch (err) { undoStack.current.push(e); fail(err); }
     bump();
   }, [fail]);
 
@@ -624,7 +638,7 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
     const e = redoStack.current.pop();
     if (!e) return;
     bump();
-    try { await e.redo(); undoStack.current.push(e); } catch (err) { fail(err); }
+    try { await e.redo(); undoStack.current.push(e); } catch (err) { redoStack.current.push(e); fail(err); }
     bump();
   }, [fail]);
 
