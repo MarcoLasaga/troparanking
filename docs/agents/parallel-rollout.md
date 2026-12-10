@@ -137,7 +137,9 @@ mobile spec, holding `/home/lance/.tmp/ranked-e2e.lock` for each run. It picks a
 - Run 2, with auth + concurrency + D3/D4: **51 passed / 0 failed (5.5m)**. Specs:
   `smoke` (1), `collaboration` (4), `auth` (6), `access-control` (14), `concurrency` (12),
   `board-editing` (7), `bulk-add` (7).
-- Run 3 will add `images` (9) and, when ready, `mobile` on Chromium + WebKit.
+- Run 3 will add `images` (9), `first-run` (1), and, when ready, `mobile` on Chromium + WebKit.
+- **#12 release gate:** `npm run test:e2e:first-run` passed on the integration tree.
+  Measured board creation → owner observing the editor's move: **10.6 s** (limit 300 s).
 
 ## Dispatches
 
