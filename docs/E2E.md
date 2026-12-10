@@ -38,6 +38,12 @@ gh run list --workflow e2e.yml --branch <branch> --limit 1
 gh run watch <run-id>
 ```
 
+The workflow runs a fast `verify` job (secrets check, app build, app and e2e
+typecheck) and then a two-shard `playwright` matrix. Each shard boots its own
+local Supabase and runs half of the tests; add entries to the `shard` matrix in
+`.github/workflows/e2e.yml` to split further. Failure artifacts are uploaded per
+shard as `playwright-report-<n>`.
+
 The commands below are for manual human debugging and for reproducing a CI failure when
 that is genuinely needed.
 
@@ -55,9 +61,16 @@ That command:
    `supabase/seed.sql`.
 4. Reads `API_URL`, `ANON_KEY`, `SERVICE_ROLE_KEY` and `MAILPIT_URL` from
    `supabase status -o env`.
-5. Starts Playwright. Playwright starts Vite through `scripts/e2e-server.mjs`
-   with a generated env directory, then runs the suite on
+5. Starts Playwright. Playwright starts `scripts/e2e-server.mjs`, which builds
+   the app once into `.e2e/dist` and serves that build through Vite's preview
+   server with a generated env directory, then runs the suite on
    `desktop-chromium` and `mobile-chromium`.
+
+The preview server is deliberate: serving a production build avoids the dev
+server's on-demand module transform on every page load, which dominates a suite
+that opens a fresh browser context per test. The build adds a few seconds per
+run; set `E2E_SKIP_BUILD=1` to reuse the existing `.e2e/dist` while iterating
+(the suite may then be stale relative to `src/`).
 
 The local stack is left running between runs for speed. Stop it with:
 
@@ -86,7 +99,12 @@ Pass normal Playwright flags after the script, for example:
 ```bash
 npm run test:e2e -- --grep "smoke" --headed
 npm run test:e2e -- --debug
+npm run test:e2e -- --project=desktop-chromium
 ```
+
+Tracing and video are recorded on first retry only (CI retries twice), so a
+passing suite pays no recording cost. Use `E2E_TRACE=1 npm run test:e2e -- ...`
+when you want a trace for a local run that is not retried.
 
 ### Deployed mode
 
@@ -111,9 +129,9 @@ The suite deliberately does **not** read the repository-root `.env`.
 - `scripts/e2e-run.mjs` gets credentials only from `supabase status -o env`
   after starting the local stack.
 - `scripts/e2e-server.mjs` writes only `VITE_SUPABASE_URL` and
-  `VITE_SUPABASE_ANON_KEY` into `.e2e/vite-env/.env`, and passes that directory
-  to Vite as `envDir`. A developer's `.env`, `.env.local` or `.env.e2e` is not
-  loaded by the test server.
+  `VITE_SUPABASE_ANON_KEY` into `.e2e/vite-env/.env`, passes that directory to
+  the build as `envDir`, and serves the resulting `.e2e/dist` build. A
+  developer's `.env`, `.env.local` or `.env.e2e` is not loaded.
 - The service-role key lives only in the Node test process
   (`E2E_SUPABASE_SERVICE_ROLE_KEY`). It is imported by `e2e/support/admin.ts`,
   never by `src/`, is not `VITE_`-prefixed, and is not bundled.
@@ -207,7 +225,11 @@ await getSession(page);     // read the stored Supabase session
 ```
 
 Each context has its own localStorage, so each `newGuestPage` is an isolated
-anonymous user.
+anonymous user. In local mode the anonymous user and its session are created
+through the Auth API in Node and seeded into localStorage, which avoids a
+sign-in round trip per test. The helper still asserts that the app read the
+seeded session, so a supabase-js storage-key change fails loudly instead of
+silently creating a second guest. Deployed mode uses the app's own sign-in flow.
 
 ### Boards
 

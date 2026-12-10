@@ -77,9 +77,13 @@ export default defineConfig({
   globalSetup: './e2e/global-setup.ts',
   use: {
     baseURL: isDeployed ? deployedBaseURL : localBaseURL,
-    trace: 'retain-on-failure',
+    // Tracing and video are the two biggest fixed costs in a suite that runs
+    // one browser context per test. Record them only for retries, where CI
+    // (`retries: 2`) still captures a full trace/video of the failing attempt.
+    // Set E2E_TRACE=1 for a local `retain-on-failure` run when debugging.
+    trace: process.env.E2E_TRACE === '1' ? 'retain-on-failure' : 'on-first-retry',
     screenshot: 'only-on-failure',
-    video: 'retain-on-failure',
+    video: 'on-first-retry',
   },
   projects: isDeployed ? deployedProjects : localProjects,
   webServer: isDeployed

@@ -1,17 +1,25 @@
 #!/usr/bin/env node
 /**
- * Vite server used by Playwright's `webServer`.
+ * Web server used by Playwright's `webServer`.
+ *
+ * The suite runs against a production build of the app (built once per run and
+ * served by Vite's preview server) instead of the dev server. Page loads then
+ * fetch pre-bundled assets rather than triggering on-demand module transforms
+ * for every browser context the suite opens.
  *
  * The local suite must not inherit the developer's repo-root `.env`. We write
  * the generated local-anon credentials into a dedicated env directory and pass
- * that directory to Vite, so only these values are exposed to `import.meta.env`.
- * The service-role key stays in the Node test process.
+ * that directory to the build, so only these values are exposed to
+ * `import.meta.env`. The service-role key stays in the Node test process.
+ *
+ * `E2E_SKIP_BUILD=1` reuses the previous `.e2e/dist` output for fast iteration;
+ * the caller is responsible for rebuilding after app changes.
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { createServer } from 'vite';
+import { build, preview } from 'vite';
 import { assertLocalSupabaseUrl } from './e2e-common.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -26,8 +34,11 @@ if (!apiUrl || !anonKey) {
 }
 assertLocalSupabaseUrl(apiUrl, 'E2E_SUPABASE_URL');
 
+const configFile = path.join(root, 'vite.config.ts');
 const envDir = path.join(root, '.e2e', 'vite-env');
+const outDir = path.join(root, '.e2e', 'dist');
 const port = Number(process.env.E2E_PORT || 5173);
+
 await fs.mkdir(envDir, { recursive: true });
 await fs.writeFile(
   path.join(envDir, '.env'),
@@ -40,13 +51,37 @@ await fs.writeFile(
   'utf8',
 );
 
-const server = await createServer({
-  configFile: path.join(root, 'vite.config.ts'),
+const skipBuild = process.env.E2E_SKIP_BUILD === '1';
+if (skipBuild) {
+  try {
+    await fs.access(path.join(outDir, 'index.html'));
+  } catch {
+    console.error(
+      '[e2e] E2E_SKIP_BUILD=1 but .e2e/dist/index.html is missing. Run without it once to build.',
+    );
+    process.exit(1);
+  }
+  console.log('[e2e] reusing the existing .e2e/dist build (E2E_SKIP_BUILD=1).');
+} else {
+  console.log('[e2e] building the app for the test run...');
+  await build({
+    configFile,
+    root,
+    mode: 'e2e',
+    envDir,
+    logLevel: 'warn',
+    build: { outDir, emptyOutDir: true },
+  });
+}
+
+const server = await preview({
+  configFile,
   root,
   mode: 'e2e',
   envDir,
-  clearScreen: false,
-  server: {
+  logLevel: 'info',
+  build: { outDir },
+  preview: {
     host: '127.0.0.1',
     port,
     strictPort: true,
@@ -63,5 +98,4 @@ async function close() {
 process.on('SIGINT', () => void close());
 process.on('SIGTERM', () => void close());
 
-await server.listen();
 server.printUrls();

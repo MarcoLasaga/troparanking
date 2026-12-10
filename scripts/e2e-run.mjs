@@ -8,7 +8,8 @@
  *   3. Resets the database (migrations + seed).
  *   4. Reads API_URL / ANON_KEY / SERVICE_ROLE_KEY / MAILPIT_URL from
  *      `supabase status -o env`.
- *   5. Starts Playwright, which starts Vite through `scripts/e2e-server.mjs`.
+ *   5. Starts Playwright, which builds the app once and serves it through
+ *      Vite's preview server (`scripts/e2e-server.mjs`).
  *
  * Deployed mode:
  *   Requires E2E_BASE_URL, skips webServer and the Supabase bootstrap, and runs
