@@ -1,7 +1,11 @@
 # Deployment checklist — static SPA
 
-**Current status (2026-12-10):** not deployed. No Vercel/Netlify credentials are configured in this environment.
-The hosted Supabase project is fully migrated and verified; the remaining step is choosing a static host.
+**Current status (2026-12-10):** deployed at https://troparanking.vercel.app. The Vercel
+project builds the private fork `TrishchanJimenez/troparanking`; the canonical
+`MarcoLasaga/troparanking` repo is not owned by the deploying account. Push `main` to the
+`fork` remote to trigger a deploy (the checkout has both `origin` and `fork` configured).
+The hosted Supabase project is fully migrated, and the checklist in section 5 passed on
+2026-12-10 against commit `2103cbd`.
 
 The app is a Vite SPA. Any host that serves `dist/` and rewrites unknown routes to `index.html` works.
 
@@ -60,20 +64,26 @@ without signing up. For any new project, enable **Authentication → Sign In / P
 
 ## 5. Post-deploy verification
 
-- [ ] `GET /` returns the app.
-- [ ] Deep link `GET /b/<uuid>` returns the app (SPA rewrite works).
-- [ ] Invitation link `GET /join/<token>` returns the app and sends `Referrer-Policy: no-referrer`.
-- [ ] The browser bundle contains only the anon key; search the built assets for `service_role`, `sb_secret`,
-      or the service key prefix.
-- [ ] Create a board; defaults appear.
-- [ ] Upload a real image; the signed URL renders and the image survives refresh.
-- [ ] Move a card in Classic and Iceberg; refresh; confirm persistence.
-- [ ] Open a second browser/session; confirm Realtime row updates and Presence.
-- [ ] Create a viewer link and an editor link; confirm viewer read-only, then viewer→editor upgrade.
-- [ ] Replace and delete an image, then delete the board; confirm `storage_cleanup_queue` drains and the objects
-      disappear through the hosted worker/cron.
-- [ ] Mobile viewport has no horizontal overflow.
-- [ ] Browser console has no errors.
+Verified 2026-12-10 against the Vercel deployment with a temporary deployed-mode Playwright
+spec driving the real UI (Chromium, desktop and a 390 px viewport), plus `curl` for the HTTP
+checks. The hosted Auth API rate-limits repeated anonymous sign-ups, so a single clean pass
+is the meaningful result; re-running immediately can fail with `over_request_rate_limit`
+before the app boots.
+
+- [x] `GET /` returns the app.
+- [x] Deep link `GET /b/<uuid>` returns the app (SPA rewrite works).
+- [x] Invitation link `GET /join/<token>` returns the app and sends `Referrer-Policy: no-referrer`.
+- [x] The browser bundle contains only the anon key; search the built assets for `service_role`, `sb_secret`,
+      or the service key prefix. (The only `sb_secret_` hit is supabase-js's own key-type detector.)
+- [x] Create a board; defaults appear.
+- [x] Upload a real image; the signed URL renders and the image survives refresh.
+- [x] Move a card in Classic and Iceberg; refresh; confirm persistence.
+- [x] Open a second browser/session; confirm Realtime row updates and Presence.
+- [x] Create a viewer link and an editor link; confirm viewer read-only, then viewer→editor upgrade.
+- [x] Replace and delete an image, then delete the board; confirm `storage_cleanup_queue` drains and the objects
+      disappear through the hosted worker/cron. (The old signed URLs stopped resolving within the poll window.)
+- [x] Mobile viewport has no horizontal overflow.
+- [x] Browser console has no errors.
 
 ## 6. Rollback
 
