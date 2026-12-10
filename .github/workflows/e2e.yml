@@ -74,13 +74,19 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Install Playwright Chromium
-        # The main suite is desktop Chromium + Pixel 7 Chromium. Install WebKit
-        # too if you add mobile-webkit to the default projects.
-        run: npx playwright install --with-deps chromium
+      - name: Install Playwright browsers
+        # CI runs desktop Chromium, Pixel 7 Chromium and iPhone 14 WebKit.
+        run: npx playwright install --with-deps chromium webkit
+
+      - name: Install psql for storage cleanup checks
+        # e2e/images.spec.ts inspects storage_cleanup_queue through E2E_DB_URL.
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
 
       - name: Run Playwright shard
-        run: npm run test:e2e -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        run: >-
+          npm run test:e2e --
+          --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+          --project=desktop-chromium --project=mobile-chromium --project=mobile-webkit
 
       - name: Upload Playwright report and traces on failure
         if: failure()
