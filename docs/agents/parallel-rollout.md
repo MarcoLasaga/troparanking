@@ -52,24 +52,15 @@ verify and close the gap; they do not re-implement.
    `npm run typecheck:e2e`, and `npm run build` before reporting.
 6. SQL tests may run concurrently: `npm run test:sql` uses a PID-named disposable
    Postgres container with a random host port.
-7. E2E is **serialized**. Run only your spec, and only through the lock:
-
-   ```bash
-   flock /home/lance/.tmp/ranked-e2e.lock -c \
-     'npm run test:e2e -- --workers=1 --project=desktop-chromium e2e/<spec>.spec.ts'
-   ```
-
-   For the mobile lane:
-
-   ```bash
-   flock /home/lance/.tmp/ranked-e2e.lock -c \
-     'npm run test:e2e -- --workers=1 --project=mobile-chromium --project=mobile-webkit e2e/mobile.spec.ts'
-   ```
-
-   Never run Playwright outside the lock. Never run the full suite. Never run
-   `supabase stop`; other lanes share the stack.
+7. **Do not run Playwright locally.** Browser coverage runs on the GitHub Actions `E2E`
+   workflow (`.github/workflows/e2e.yml`), which boots its own local Supabase on the
+   runner. Run `npm run typecheck`, `npm run typecheck:e2e`, and `npm run build` before
+   reporting. If browser evidence is required, push your branch and run
+   `gh workflow run e2e.yml --ref <branch>` (or open a draft PR), then report the run URL
+   and result. `scripts/e2e-queue.sh` is for explicit human/manual debugging only.
 8. Commit only your owned files, with a conventional message, and leave the worktree
-   clean. Do not push unless asked.
+   clean. Do not push to `main` or merge. Push your own branch only when E2E validation
+   is needed (rule 7) or the coordinator asks.
 9. Report back with: branch, commit SHA, files changed, exact commands run with pass/fail
    counts, defects found, follow-ups, and anything the coordinator must know.
 

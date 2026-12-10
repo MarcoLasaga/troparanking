@@ -25,6 +25,22 @@ Install WebKit as well when you run the mobile-WebKit project or UI mode:
 npx playwright install --with-deps chromium webkit
 ```
 
+## CI first
+
+Agent work defers the browser suite to the GitHub Actions `E2E` workflow
+(`.github/workflows/e2e.yml`), which runs Playwright against its own local Supabase on
+the runner. Do not start the local stack on a development machine just to validate a
+task. Push the branch and either open a draft PR or dispatch the workflow:
+
+```bash
+gh workflow run e2e.yml --ref <branch>
+gh run list --workflow e2e.yml --branch <branch> --limit 1
+gh run watch <run-id>
+```
+
+The commands below are for manual human debugging and for reproducing a CI failure when
+that is genuinely needed.
+
 ## Quick start
 
 ```bash
