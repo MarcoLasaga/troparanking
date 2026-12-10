@@ -23,7 +23,7 @@ the E2E queue serially.
 | Lane | Orca worktree | Branch | Issues | Owns (write) | Status |
 |---|---|---|---|---|---|
 | code | `code-uploads-quotas` | `lane/hardening-uploads-quotas` | #15, #11, #21 | `src/hooks/BoardContext.tsx`, `src/components/board/AddFriendsDialog.tsx`, `src/lib/api.ts`, `src/lib/errors.ts`, `src/lib/images.ts`, `supabase/migrations/20261210000014_*`, `supabase/setup.sql`, `supabase/tests/storage_cleanup.sql`, `supabase/tests/quotas.sql`, `e2e/bulk-add.spec.ts` | running |
-| realtime | `verify-realtime` | `verify/realtime-presence` | #4 | `src/hooks/useBoardRealtime.ts`, `e2e/collaboration.spec.ts` | queued (wave 2) |
+| realtime | `verify-realtime` | `verify/realtime-presence` | #4 | `src/hooks/useBoardRealtime.ts`, `e2e/collaboration.spec.ts` | reported (`0acdef4`) |
 | storage | `verify-storage` | `verify/storage-images` | #5 | `src/lib/images.ts`, `src/lib/exportPng.ts`, `src/lib/duplicate.ts`, `src/components/board/FriendImage.tsx`, `e2e/images.spec.ts` | queued (wave 2) |
 | auth | `verify-auth` | `verify/anonymous-auth` | #6 | `src/hooks/useAuth.tsx`, `src/pages/SignInPage.tsx`, `e2e/auth.spec.ts` | queued (wave 2) |
 | access | `verify-access` | `verify/invitations-access` | #7, #18, #19 | `src/components/board/ShareDialog.tsx`, join/member UI, `e2e/access-control.spec.ts` | running |
@@ -91,6 +91,11 @@ verify and close the gap; they do not re-implement.
   order writes one activity row. The editor UI never sends that call today. Fix in the
   migration owner with `if v_current is distinct from p_order then ... end if;`, then
   remove the `test.fixme` in `e2e/board-editing.spec.ts` and re-run it.
+- **D2 — save indicator stays `Not saved` after a successful reconnect/resync (#4, found
+  by the realtime lane).** `BoardContext` only updates `save` inside `track()`; `load()`
+  does not reset it. Data is correct, but the label is stale until the next write. Owner:
+  code lane (`src/hooks/BoardContext.tsx`). Repro is in `docs/agents/reports/realtime.md`
+  on `verify/realtime-presence`.
 
 ## Serial E2E queue
 
