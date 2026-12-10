@@ -11,7 +11,6 @@ export const tierSchema = z.object({
   label: z.string().trim().max(40, 'Keep it under 40 characters'),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Pick a valid colour'),
 });
-export const emailSchema = z.string().trim().email('Enter a valid email address');
 
 export function firstError(result: { success: boolean; error?: z.ZodError }): string | null {
   if (result.success) return null;

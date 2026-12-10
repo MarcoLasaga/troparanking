@@ -47,10 +47,21 @@ npm install
 2. Wait until the project finishes provisioning.
 3. Open **Project Settings -> API** and keep this page open. You need the **Project URL** and the **anon / publishable key**.
 
-### 6. Allow guest (anonymous) sign-ins
-**Authentication -> Sign In / Providers** -> turn on **Allow anonymous sign-ins** -> Save.
-RANKED uses these guest sessions so friends can join without creating accounts.
-(Authorization is still enforced in the database, see "Security model" below.)
+### 6. Enable guest sessions and Google sign-in
+1. **Authentication -> Sign In / Providers -> Allow anonymous sign-ins**: ON. RANKED uses guest sessions so
+   friends can join without creating accounts. (Authorization is still enforced in the database, see
+   "Security model" below.)
+2. **Authentication -> Sign In / Providers -> Google**: enable it and paste the Client ID and Client Secret
+   from a Google Cloud **Web application** OAuth client.
+   - Authorized JavaScript origin: your app origin, e.g. `http://localhost:5173` or `https://ranked.example`.
+   - Authorized redirect URI: `https://YOUR-PROJECT-REF.supabase.co/auth/v1/callback`
+     (locally `http://127.0.0.1:54321/auth/v1/callback`).
+3. **Authentication -> Sign In / Providers -> Manual linking**: enable it. A guest keeps the boards made in
+   this browser by linking Google to the same anonymous account, and `linkIdentity` requires manual linking.
+4. **Authentication -> URL Configuration**: Site URL is your app origin; Additional Redirect URLs include
+   `https://ranked.example/signin` and `https://ranked.example/boards`.
+5. **Google Auth Platform -> Branding**: the app serves `/privacy` and `/terms`; use those URLs for the
+   privacy policy and terms links. Replace the contact address in `src/lib/legal.ts` before publishing.
 
 ### 7. Run the database setup SQL
 1. In Supabase open **SQL Editor -> New query**.
@@ -141,7 +152,7 @@ rewrites all routes to `index.html`, which invitation links (`/join/...`) and bo
 sends `Referrer-Policy: no-referrer`; add an SPA redirect (`/* /index.html 200`) if needed.
 
 After deploying, in Supabase **Authentication -> URL Configuration** set **Site URL** to your deployed URL and add
-`<deployed-url>/boards` as an additional redirect URL for magic links.
+`<deployed-url>/signin` and `<deployed-url>/boards` as additional redirect URLs for Google sign-in.
 
 ---
 
@@ -189,7 +200,7 @@ Uploads reuse the same generated path, so a retry does not fail with 409.
 - The only service-role usage is inside the `cleanup-storage` Edge Function; it runs server-side and only deletes queued, unreferenced paths.
 - No service-role key is used in the browser.
 - Guest sessions are tied to the browser. If a guest clears site data they lose access to boards they own. In
-  **Settings -> Keep access on other devices** a guest can link an email to keep their account.
+  **Settings -> Keep your boards on every device** a guest can link a Google account to keep their account.
 
 ## Features and notes
 
@@ -238,6 +249,7 @@ docs/                 architecture and test report
 ## Troubleshooting
 
 - **"Anonymous sign-ins are disabled"**: step 6.
+- **"Google sign-in is not enabled"**: enable the Google provider and manual linking in step 6.
 - **"permission denied" / "function ... does not exist"**: the SQL from step 7 has not been run on this project.
 - **Pictures stay grey**: check the `friend-images` bucket exists and the storage policies ran (step 7).
 - **Deleted pictures remain in Storage**: deploy and schedule the `cleanup-storage` worker (step 7b), then check `storage_cleanup_queue` for `last_error`. For files created before the queue existed, run the `?reconcile=1` pass once.

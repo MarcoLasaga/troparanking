@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { Portrait, Avatar } from '@/components/ui/Portrait';
 import { CreateBoardDialog } from '@/components/board/CreateBoardDialog';
 import { inkFor } from '@/lib/colors';
-import { Logo } from '@/components/ui/Logo';
+import { SiteFooter } from '@/components/layout/SiteFooter';
 
 const PREVIEW = [
   { n: 'S', l: 'LEGENDARY', c: '#E2B14B', p: ['Maya', 'Theo'] },
@@ -194,11 +194,7 @@ export default function LandingPage() {
         </section>
       </main>
 
-      <footer className="border-t border-line">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-6 text-xs text-muted sm:px-6">
-          <Logo /><span>Everyone has a place.</span>
-        </div>
-      </footer>
+      <SiteFooter />
       <CreateBoardDialog open={creating} onClose={() => setCreating(false)} />
     </div>
   );

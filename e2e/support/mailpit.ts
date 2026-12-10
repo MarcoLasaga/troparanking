@@ -53,7 +53,7 @@ export async function clearMailpit(): Promise<void> {
 }
 
 /**
- * Poll Mailpit until a message matches. Useful for magic-link sign-in flows.
+ * Poll Mailpit until a message matches. Useful for auth flows that send mail.
  *
  *   await clearMailpit();
  *   // trigger the email...

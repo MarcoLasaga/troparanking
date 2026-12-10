@@ -206,7 +206,7 @@ test('a friend survives reload', async ({ browser }) => {
 
 Guidelines:
 
-- Use a unique suffix in every board/friend/email name. Tests run in parallel
+- Use a unique suffix in every board/friend/account name. Tests run in parallel
   and in random order.
 - Create data through the UI when the UI is under test; use `createBoardViaRpc`
   and `addFriendViaRpc` when you only need a fixture quickly.
@@ -297,7 +297,7 @@ so tests can assert persisted state. It is Node-only.
 import { clearMailpit, mailpitMessages, waitForMailpitMessage } from './support';
 
 await clearMailpit();
-// trigger a magic link / email in the UI...
+// trigger an auth action that sends mail in the UI...
 const message = await waitForMailpitMessage((m) =>
   m.To.some((to) => to.Address === 'person@example.com'),
 );

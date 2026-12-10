@@ -24,8 +24,21 @@ file_size_limit = "5MiB"
 [auth]
 enabled = true
 site_url = "http://localhost:5173"
-additional_redirect_urls = ["http://localhost:5173"]
+additional_redirect_urls = ["http://localhost:5173", "http://localhost:5173/boards", "http://localhost:5173/signin"]
 enable_anonymous_sign_ins = true
+# Guests become permanent users by linking Google to the anonymous account
+# (`linkIdentity`), which GoTrue only allows when manual linking is enabled.
+enable_manual_linking = true
+
+# Google OAuth. Fill this in locally to exercise the real provider; CI leaves it
+# unset, so OAuth-specific browser tests skip. Create a Web application client at
+# https://console.cloud.google.com/auth/clients with the authorized redirect URI
+# http://127.0.0.1:54321/auth/v1/callback, then export
+# SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_SECRET before `supabase start`.
+# [auth.external.google]
+# enabled = true
+# client_id = "<client-id>.apps.googleusercontent.com"
+# secret = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_SECRET)"
 
 [functions.cleanup-storage]
 # The scheduler authenticates with a custom x-cleanup-secret header.

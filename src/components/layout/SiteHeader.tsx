@@ -20,7 +20,7 @@ export function SiteHeader({ children }: { children?: React.ReactNode }) {
             <span aria-hidden="true" className="hidden sm:inline">Your boards</span>
             <span className="sr-only">Your boards</span>
           </Link>
-          {isConfigured && user && isAnonymous && (
+          {isConfigured && (!user || isAnonymous) && (
             <Link to="/signin" className={linkClass}>
               <LogIn size={16} className="sm:hidden" aria-hidden="true" />
               <span aria-hidden="true" className="hidden sm:inline">Sign in</span>
@@ -29,7 +29,7 @@ export function SiteHeader({ children }: { children?: React.ReactNode }) {
           )}
           {isConfigured && user && !isAnonymous && (
             <>
-              <span className="hidden max-w-[160px] truncate text-xs text-muted sm:block" title={user.email ?? ''}>{user.email}</span>
+              <span className="hidden max-w-[160px] truncate text-xs text-muted sm:block" title={user.email ?? 'Signed in with Google'}>{user.email ?? 'Signed in'}</span>
               <IconButton label="Sign out" onClick={() => void signOut()}><LogOut size={16} /></IconButton>
             </>
           )}

@@ -73,9 +73,9 @@ The result is a fun conversation scattered across images, duplicated lists, and 
 
 ### Identity and administration
 
-- **No full account system.** No passwords, OAuth/social login, avatars, bios, or user profiles. Participants get an anonymous guest session; a guest may optionally link an email to keep access across devices.
+- **No full account system.** No passwords, avatars, bios, or user profiles. Participants get an anonymous guest session; a guest may optionally link a Google account to keep access across devices.
 - **No organizations, teams, SSO, custom roles, audit exports, or SLAs.** The role model is fixed at owner/editor/viewer.
-- **No account recovery beyond the optional email link.** A guest who clears site data loses access to boards they own; that is a known limitation, not a support workflow.
+- **No account recovery beyond the optional Google login.** A guest who clears site data loses access to boards they own; that is a known limitation, not a support workflow.
 
 ### Content and media
 
@@ -110,7 +110,7 @@ A release is successful when:
 - React/Vite/TypeScript SPA with landing, boards list, board, join, and sign-in routes.
 - Classic tier board and Iceberg view driven by one board state.
 - Supabase schema, RPCs, Row Level Security, cosmetic activity triggers, storage bucket, and Realtime publication.
-- Owner/editor/viewer membership, hashed/expiring/use-capped/revocable invitation links, and guest sessions with email linking and magic-link sign-in.
+- Owner/editor/viewer membership, hashed/expiring/use-capped/revocable invitation links, and guest sessions with Google sign-in and account linking.
 - Exactly one owner per board enforced by a deferred database constraint, owner-only ownership transfer, and `RESTRICT` on owner-account deletion until ownership moves.
 - Board creation with six default tiers, bulk friend add (up to 100 per call) with image upload/resize, card editing, tier editing/reordering, randomize, clear, undo/redo.
 - Storage cleanup: triggers enqueue replaced, deleted, and board-deleted image paths; the browser has no DELETE policy on `storage.objects`; a failed per-file upload enqueues its path through `request_storage_cleanup`; the service-role worker re-checks references before deleting and has a reconcile mode.
@@ -129,14 +129,14 @@ A release is successful when:
 Verification is split by environment; `docs/TESTING.md` carries the command-level evidence.
 
 - **Local SQL (PostgreSQL 16 and 17):** `npm run test:sql` applies `supabase/setup.sql` and all 19 migrations under stubbed auth/storage schemas. It exercises RLS and grants, invitations (lock, TTL, `max_uses`, upgrades), board/friend concurrency, ownership transfer and `RESTRICT`, private-presence policies, quotas/rate limits and grandfathering, cosmetic activity, storage cleanup/queue/worker RPCs, and the no-op tier reorder.
-- **Local browser E2E (real local Supabase, serialized):** Playwright covers smoke, two-client Realtime/presence (`collaboration`), anonymous auth and email linking (`auth`), invitation and role boundaries (`access-control`), version conflicts and undo (`concurrency`), tier/friend editing (`board-editing`), bulk uploads/quotas (`bulk-add`), Storage images/cleanup (`images`), and the **five-minute first-run release gate** (`first-run`: ten photo friends, an editor link, and a second anonymous browser moving a card; measured **10.6 s** from board creation to the observed move). See `docs/TESTING.md` for the merged-tree result.
+- **Local browser E2E (real local Supabase, serialized):** Playwright covers smoke, two-client Realtime/presence (`collaboration`), anonymous auth and the Google sign-in screen/redirect errors (`auth`), invitation and role boundaries (`access-control`), version conflicts and undo (`concurrency`), tier/friend editing (`board-editing`), bulk uploads/quotas (`bulk-add`), Storage images/cleanup (`images`), and the **five-minute first-run release gate** (`first-run`: ten photo friends, an editor link, and a second anonymous browser moving a card; measured **10.6 s** from board creation to the observed move). See `docs/TESTING.md` for the merged-tree result.
 - **Hosted (2026-12-10):** all 19 migrations (through `20261210000015`) are applied to the canonical `Ranked` project, and the read-only post-push structural check in `supabase/snippets/issue-14-post-push-check.sql` returns PASS for every item (migrations 14/15 recorded, Storage delete policy removed, `reorder_tiers` no-op branch plus rate limit, `prune_mutation_log` and its scheduled retention job). The hosted behaviour suite also passes: invitation TTL/expiry/revoke/max_uses/upgrade, payload and retention hardening, board version/reorder/respace, ownership and `RESTRICT`, cosmetic activity, friend/tier/storage caps, grandfathering, 60 writes/min, and four two-session races. Hosted Realtime **Allow public access** is OFF (confirmed 2026-12-10), so private Presence is enforced. The app is deployed at **https://troparanking.vercel.app** (Vercel, built from the private fork) and the post-deploy checklist passed: SPA deep links with `Referrer-Policy: no-referrer`, bundle contains only the anon key, board defaults, real image upload/signed URL/refresh, Classic and Iceberg moves, two-session Realtime and Presence, viewer read-only then viewer→editor upgrade, image replacement and board delete cleaned up by the hosted worker, 390 px layout, and no console or page errors.
 - **Build health:** `npm run typecheck`, `npm run typecheck:e2e`, and `npm run build` pass.
 - **Mocked UI:** the historical headless checks against a mocked Supabase HTTP API are retained in `docs/TESTING.md` as mock-only evidence, not as release proof.
 
 ### Not verified / known gaps
 
-- Hosted **email** sign-in and linking. Anonymous guest sessions are verified on the deployment; the hosted magic-link/email-linking path is verified locally against real GoTrue + Mailpit only, with disposable email users on hosted.
+- Hosted **Google** sign-in and guest linking. Anonymous guest sessions are verified on the deployment; the full Google round trip needs a real Google account and is a manual check.
 - Touch drag on **physical** phones. Automated mobile Chromium/WebKit coverage is tracked by #9; a real device remains a manual check.
 - Image CORS during PNG export is covered locally with real Storage objects by #5; repeat it on the deployed origin. Deployment, SPA rewrites, and the rest of the post-deploy checklist are verified (see `docs/DEPLOYMENT.md`).
 

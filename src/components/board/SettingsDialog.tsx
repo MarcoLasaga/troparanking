@@ -162,7 +162,7 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
           {user?.is_anonymous && (
             <Section title="Keep your boards on every device">
               <p className="mb-3 text-[13px] leading-relaxed text-muted">
-                You are using a guest session tied to this browser. Clearing site data would lock you out of boards you own. Save your account with an email to keep them.
+                You are using a guest session tied to this browser. Clearing site data would lock you out of boards you own. Sign in with Google to keep them.
               </p>
               <Link to="/signin" onClick={onClose}><Button variant="primary">Save my account</Button></Link>
             </Section>

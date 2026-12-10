@@ -50,13 +50,26 @@ Set only these in the host's project settings:
 3. Deploy. `public/_headers` supplies `Referrer-Policy: no-referrer`; add an SPA redirect
    (`/* /index.html 200`) if it is not already present in `public/_redirects`.
 
-## 4. Supabase Auth URL configuration
+## 4. Supabase Auth configuration
 
-In Supabase **Authentication → URL Configuration**:
+In Supabase **Authentication → Sign In / Providers**:
+
+- Enable **Google** with the Client ID and Client Secret from a Google Cloud **Web application**
+  OAuth client. Its Authorized redirect URI is
+  `https://YOUR-PROJECT-REF.supabase.co/auth/v1/callback`.
+- Enable **Manual linking**. Guests keep the boards made in their browser by linking Google to
+  the same anonymous account, and `linkIdentity()` requires this setting.
+- Keep **Allow anonymous sign-ins** enabled.
+
+In **Authentication → URL Configuration**:
 
 - **Site URL:** the deployed origin, e.g. `https://ranked.example`.
-- **Additional Redirect URLs:** the deployed origin and `/boards`, e.g.
-  `https://ranked.example/boards` (magic links redirect there).
+- **Additional Redirect URLs:** the deployed origin, `/signin`, and `/boards`, e.g.
+  `https://ranked.example/signin` and `https://ranked.example/boards` (the Google round trip
+  returns to `/signin`).
+
+The app serves `/privacy` and `/terms`; use those URLs in **Google Auth Platform → Branding**
+and replace the contact address in `src/lib/legal.ts` before publishing.
 
 The hosted `Ranked` project has **anonymous sign-ins enabled** (verified 2026-12-10), so guests can use the app
 without signing up. For any new project, enable **Authentication → Sign In / Providers → Allow anonymous sign-ins**

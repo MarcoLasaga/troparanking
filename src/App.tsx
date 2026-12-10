@@ -8,6 +8,8 @@ const BoardPage = lazy(() => import('./pages/BoardPage'));
 const BoardsPage = lazy(() => import('./pages/BoardsPage'));
 const JoinPage = lazy(() => import('./pages/JoinPage'));
 const SignInPage = lazy(() => import('./pages/SignInPage'));
+const PrivacyPage = lazy(() => import('./pages/PrivacyPage'));
+const TermsPage = lazy(() => import('./pages/TermsPage'));
 
 export default function App() {
   return (
@@ -18,6 +20,8 @@ export default function App() {
         <Route path="/b/:boardId" element={<BoardPage />} />
         <Route path="/join/:token" element={<JoinPage />} />
         <Route path="/signin" element={<SignInPage />} />
+        <Route path="/privacy" element={<PrivacyPage />} />
+        <Route path="/terms" element={<TermsPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </Suspense>
