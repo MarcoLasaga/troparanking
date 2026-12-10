@@ -64,11 +64,18 @@ free `E2E_PORT` because a dev server often owns 5173.
 | `e2e/board-editing.spec.ts` | 7 | tier CRUD/reorder, friend edits, stale-role delete, randomize/clear, undo/redo, cosmetic activity, no-op reorder |
 | `e2e/bulk-add.spec.ts` | 7 | 61/100 images, 101 capped with notice, failed batch/per-file cleanup queueing, retried add, reconnect save state (D2) |
 | `e2e/images.spec.ts` | 9 | real JPEG/PNG/WebP uploads + 900 px resize; private bucket; member/stranger/removed-member signed URLs; viewer/editor write boundary; no browser DELETE; `friend_deleted`/`image_replaced`/`board_deleted` queueing (including unseen rows); re-reference cancellation; board cascade; duplicate copy and source deletion; failed-copy destination queued; x-upsert/`add_friends`/`duplicate_board` retries; Classic + Iceberg PNG export with an off-screen picture and no CORS taint |
+| `e2e/first-run.spec.ts` | 1 | **release gate (#12):** new guest owner → board → ten real PNG photos through bulk add → editor invite → second anonymous context joins with a display name → move reaches the owner within 2 s → Classic/Iceberg consistency → reload persists both moves → `Saved` → no console errors. Board creation to observed move: **10.6 s** (limit 300 s) |
 | `e2e/mobile.spec.ts` | pending #9 | touch drag, 320/390 px layout, mobile dock, theme, reduced motion |
+
+**Release gate (#12):**
+
+```bash
+flock /home/lance/.tmp/ranked-e2e.lock -c 'npm run test:e2e:first-run'
+```
 
 **Merged-tree result (2026-12-10):** `./scripts/e2e-queue.sh` → **51 passed / 0 failed
 (5.5m)** for smoke, collaboration, auth, access-control, concurrency, board-editing, and
-bulk-add. The lane-level results before merge were: collaboration 4/4, auth 6/6,
+bulk-add; `first-run` passed separately at 10.6 s measured / 18.0 s wall. The lane-level results before merge were: collaboration 4/4, auth 6/6,
 access-control 14/14, concurrency 12/12 (2 previously `fixme` D3/D4 tests now running),
 board-editing 7/7, bulk-add 7/7, images 9/9. The final queue re-runs `images` (and
 `mobile` when authored) on the merged tree.
@@ -89,7 +96,9 @@ Notes:
   stale undo, D4 failed undo consumed history); both are fixed in `3ed6437` and covered by
   the unskipped tests. `rawMove`/`rawLayout` still force-restore their pre-write snapshot on
   failure, and `updateBoard` still uses the `updated_at` +1/+2 optimistic-ordering device;
-  both are non-blocking follow-ups.
+  both are non-blocking follow-ups. The storage lane's `aria-disabled` finding on read-only
+  friend cards is fixed: the card stays clickable and opens the read-only dialog, and
+  `images.spec.ts` uses a normal click.
 
 ## Hosted verification (schema through migration 05)
 
