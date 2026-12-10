@@ -116,8 +116,8 @@ export default function SignInPage() {
           </div>
 
           <p className="text-xs leading-relaxed text-muted">
-            No password. If that Google account is already linked to a RANKED account, we will offer to sign you in
-            to that account; boards made as a guest in this browser stay on the guest account.
+            No password. If that Google account is already linked to a RANKED account, we sign you in to it; boards
+            made as a guest in this browser stay on the guest account.
           </p>
         </main>
       )}

@@ -64,7 +64,7 @@ free `E2E_PORT` because a dev server often owns 5173.
 |---|---|---|
 | `e2e/smoke.spec.ts` | 1 | landing → create board → six tiers → add friend → reload persists |
 | `e2e/collaboration.spec.ts` | 4 | two real contexts joined through `/join/:token`: owner↔editor moves within 2 s, presence dedupes tabs, offline rollback + reconnect resync, removal/deletion lockout |
-| `e2e/auth.spec.ts` | 6 | real GoTrue anonymous session and board ownership; Google sign-in page; cancelled and identity-conflict redirect fragments; provider redirect when Google credentials are configured (skipped otherwise); bundle contains no service-role key |
+| `e2e/auth.spec.ts` | 6 | real GoTrue anonymous session and board ownership; Google sign-in page; cancelled redirect fragment; identity conflict auto-retries sign-in through the provider endpoint; provider redirect when Google credentials are configured (skipped otherwise); bundle contains no service-role key |
 | `e2e/access-control.spec.ts` | 14 | invitation lifecycle/policy, viewer/editor/stranger boundaries, private presence, ownership transfer, owner-deletion `RESTRICT` |
 | `e2e/concurrency.spec.ts` | 12 | stale friend/title saves, independent moves, failed offline move + remote move, move vs respacing, stale tier reorder, stale undo (D3), failed undo keeps history (D4), lost-response retries, version-bump scope |
 | `e2e/board-editing.spec.ts` | 7 | tier CRUD/reorder, friend edits, stale-role delete, randomize/clear, undo/redo, cosmetic activity, no-op reorder |
@@ -96,8 +96,8 @@ Notes:
 - **Auth provider coverage:** the local stack has no Google OAuth credentials unless
   `[auth.external.google]` and `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_SECRET` are set, so the
   provider-redirect test skips in CI. Guest sessions, the sign-in screen, redirect-fragment
-  errors, and the identity-conflict fallback run everywhere. The full Google consent round trip
-  is manual.
+  errors, and the identity-conflict auto sign-in (which intercepts `/auth/v1/authorize`) run
+  everywhere. The full Google consent round trip is manual.
 - **Storage spec prerequisites:** `scripts/e2e-run.mjs` seeds
   `supabase/functions/.env` with the test `CLEANUP_SECRET` before `supabase start`, so the
   auto-served functions runtime accepts the worker calls; if a stack was started without it,

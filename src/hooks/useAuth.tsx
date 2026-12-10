@@ -1,8 +1,24 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { isConfigured } from '@/lib/env';
-import { AUTH_ERRORS, clearOAuthIntent, isIdentityConflict, readOAuthIntent } from '@/lib/auth';
+import {
+  AUTH_ERRORS,
+  clearOAuthIntent,
+  describeAuthError,
+  isIdentityConflict,
+  readOAuthIntent,
+  startGoogleAuth,
+} from '@/lib/auth';
 
 interface AuthCtx {
   user: User | null;
@@ -67,12 +83,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [displayName, setName] = useState(readName);
   const [attempt, setAttempt] = useState(0);
+  // True while a link conflict is being recovered by signing in, so React
+  // StrictMode's second effect pass neither starts a second redirect nor
+  // flashes the conflict prompt.
+  const recoveredConflict = useRef(false);
 
   useEffect(() => {
     if (!isConfigured) return;
     let cancelled = false;
     const linkError = readLinkError();
     const oauthIntent = readOAuthIntent();
+    const conflict = linkError === AUTH_ERRORS.conflict;
+    if (!conflict) recoveredConflict.current = false;
+
+    // A guest who tried to attach a Google identity that already belongs to a
+    // RANKED account should be signed into that account, not asked to press a
+    // second "Sign in with Google". startGoogleAuth() stores the 'signin'
+    // intent synchronously, so StrictMode's next effect pass leaves the flow
+    // alone and the return trip lands on /boards like any other sign-in.
+    if (conflict && oauthIntent === 'link') {
+      recoveredConflict.current = true;
+      void startGoogleAuth({ link: false })
+        .then(({ error: retryError }) => {
+          if (retryError && !cancelled) {
+            setError(describeAuthError(retryError.message));
+            setLoading(false);
+          }
+        })
+        .catch((e: unknown) => {
+          if (!cancelled) {
+            setError(describeAuthError((e as { message?: string })?.message ?? ''));
+            setLoading(false);
+          }
+        });
+    }
+
     setLoading(true);
     setError(null);
 
@@ -85,7 +130,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const res = await supabase.auth.signInAnonymously();
           if (res.error) throw res.error;
           session = res.data.session;
-        } else if (oauthIntent === 'link') {
+        } else if (oauthIntent === 'link' && !conflict) {
           // Linking a Google identity makes the user permanent at once, but the
           // access token can still claim `is_anonymous` until it is refreshed.
           const refreshed = await supabase.auth.refreshSession();
@@ -93,7 +138,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         if (!cancelled) {
           setUser(session?.user ?? null);
-          if (linkError) {
+          if (linkError && !recoveredConflict.current) {
             clearOAuthIntent();
             setError(linkError);
           }

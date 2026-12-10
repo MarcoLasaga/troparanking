@@ -27,7 +27,8 @@ import { newGuestPage, waitForGuestSession } from './support/session';
  * (or a Google test account), so those tests only run when the local stack has
  * `[auth.external.google]` configured and CI leaves them skipped. The pieces
  * that do not need Google — guest sessions, the sign-in screen, redirect-fragment
- * errors, and the bundle secret scan — run everywhere.
+ * errors, the identity-conflict sign-in retry, and the bundle secret scan — run
+ * everywhere.
  */
 
 function uniqueSuffix(): string {
@@ -132,28 +133,39 @@ test.describe('anonymous auth and Google sign-in', () => {
     }
   });
 
-  test('an existing Google account is offered as a sign-in instead of a second link', async ({ browser }) => {
-    const context = await browser.newContext({ baseURL: baseURL() });
-    let userId: string | null = null;
+  test('an existing Google account is signed into instead of linked a second time', async ({ browser }) => {
+    const guest = await newGuestPage(browser);
 
     try {
-      const page = await context.newPage();
-      await page.goto(
-        '/signin#error=identity_already_exists&error_code=identity_already_exists&error_description=Identity+is+already+linked+to+another+user',
+      // The guest left for Google to link an account when it came back with the
+      // identity conflict, so the intent is still 'link' in session storage.
+      await guest.page.evaluate(() => sessionStorage.setItem('ranked.oauth.intent', 'link'));
+      // Stop at Supabase's authorize endpoint; the real Google consent screen
+      // needs credentials CI does not have.
+      await guest.context.route('**/auth/v1/authorize**', (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: 'text/html',
+          body: '<!doctype html><title>Authorize</title><p>Signing you in</p>',
+        }),
       );
 
-      await expect(
-        page.getByText(/already linked to another RANKED account\. Sign in with it instead\./),
-      ).toBeVisible({ timeout: 20_000 });
-      await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Use a different Google account' })).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Continue with Google' })).toHaveCount(0);
+      await guest.page
+        .goto(
+          '/signin#error=identity_already_exists&error_code=identity_already_exists&error_description=Identity+is+already+linked+to+another+user',
+        )
+        .catch(() => undefined);
 
-      const guest = await expectAnonymousGuest(page, 'guest session after a linking conflict');
-      userId = guest.id;
+      // No second click: the conflict is turned straight into a sign-in, so the
+      // visitor lands in the account that already owns the Google identity.
+      await guest.page.waitForURL(/\/auth\/v1\/authorize/, { timeout: 20_000 });
+      const authorize = new URL(guest.page.url());
+      expect(authorize.searchParams.get('provider')).toBe('google');
+      expect(authorize.searchParams.get('redirect_to')).toContain('/signin');
+      await expect(guest.page.getByRole('button', { name: 'Sign in with Google' })).toHaveCount(0);
     } finally {
-      await context.close();
-      if (userId) await cleanupBoardAndUser(null, userId);
+      await guest.context.close();
+      await cleanupBoardAndUser(null, guest.session.userId);
     }
   });
 
