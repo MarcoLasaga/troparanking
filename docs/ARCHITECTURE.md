@@ -11,7 +11,7 @@
 4. Failures: network errors are retried with exponential backoff; other errors roll the optimistic change back and show a toast.
    The save indicator reflects confirmed persistence only. A failed optimistic move restores its pre-write snapshot; a remote move that
    lands inside that narrow window is reconciled by the next resync rather than being kept permanently.
-5. On reconnect, tab refocus after a long absence, and the browser `online` event, the bundle is refetched. A successful resync clears a
+5. On every successful Realtime (re)subscribe, on reconnect, on tab refocus after a long absence, and on the browser `online` event, the bundle is refetched, so events that land while the subscription is being established are not missed. A successful resync clears a
    save error only when the last failure was transient, no write is in flight, and no write started during the fetch; a server-rejected
    write stays **Not saved**. The `online` path is covered by E2E; long-hidden tab refocus remains a manual browser check.
 

@@ -46,7 +46,6 @@ export function useBoardRealtime({ boardId, userId, presenceName, enabled, dispa
   useEffect(() => {
     if (!enabled || !userId) return;
     let disposed = false;
-    let wasConnected = false;
     let hiddenAt = 0;
     setConnection(navigator.onLine ? 'connecting' : 'offline');
 
@@ -115,8 +114,11 @@ export function useBoardRealtime({ boardId, userId, presenceName, enabled, dispa
       if (status === 'SUBSCRIBED') {
         setConnection('connected');
         await channel.track({ userId, name: presenceNameRef.current || 'Guest', color: colorForId(userId) });
-        if (wasConnected) resyncRef.current(); // catch anything missed while disconnected
-        wasConnected = true;
+        // A peer can join (or edit) between the initial bundle fetch and this
+        // subscription becoming live. Fetch once on every (re)subscribe so
+        // events missed during that window are recovered, not just after an
+        // explicit disconnect.
+        resyncRef.current();
       } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
         // Re-authorize on reconnect with the newest token before the channel rejoins.
         refreshAuth();
