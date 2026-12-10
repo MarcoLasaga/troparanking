@@ -362,3 +362,13 @@ export async function transferOwnership(boardId: string, userId: string): Promis
 export async function setMyDisplayName(boardId: string, name: string): Promise<void> {
   unwrap<unknown>((await supabase.rpc('set_my_display_name', { p_board: boardId, p_name: name })) as never);
 }
+
+// Test-only seam: the E2E suite runs against a production build but still needs
+// to exercise the app's lost-response recovery. `scripts/e2e-server.mjs` sets
+// VITE_E2E_HOOK=1 for the test build only; normal production builds omit this.
+if (import.meta.env.VITE_E2E_HOOK === '1' && typeof window !== 'undefined') {
+  (window as unknown as { __rankedApi?: Record<string, unknown> }).__rankedApi = {
+    updateBoard,
+    updateFriendRow,
+  };
+}

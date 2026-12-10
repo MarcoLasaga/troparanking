@@ -10,7 +10,7 @@ Evidence is grouped by environment so a local result is not mistaken for a hoste
 > local `test:e2e*` commands below remain for manual human debugging and for reproducing a
 > CI failure when genuinely needed.
 
-Environment: Linux sandbox, Node 20+, PostgreSQL 16 and 17 containers with stubbed
+Environment: Linux sandbox, Node 22+ (CI), PostgreSQL 16 and 17 containers with stubbed
 `auth`/`storage` schemas and roles, local Supabase (GoTrue, PostgREST, Storage, Realtime,
 Mailpit, Edge Runtime), headless Chromium/WebKit (Playwright), and the linked **Ranked**
 Supabase project (currently on schema through migration 05).

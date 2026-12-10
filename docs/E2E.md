@@ -7,7 +7,8 @@ and fixtures are cleaned up through the service-role client in Node.
 
 ## Prerequisites
 
-- Node.js 18.18+ (CI uses Node 20).
+- Node.js 22+ (CI uses Node 22). The Node-side Realtime helpers need a native
+  `WebSocket`; Node 20 does not provide one.
 - Docker running locally. The Supabase CLI starts Postgres, Auth, Storage,
   Realtime, Studio, Mailpit and the API inside Docker.
 - The Supabase CLI is already a dev dependency (`supabase`), installed by

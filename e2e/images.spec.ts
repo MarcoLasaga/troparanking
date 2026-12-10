@@ -57,7 +57,9 @@ import {
  * The browser drives every user-facing path. Node-side helpers only observe
  * service-role state and run the cleanup worker's claim/reference/delete loop.
  */
-test.describe.configure({ timeout: 240_000 });
+// Serial mode keeps the real cleanup worker's beforeAll/afterAll in one worker;
+// fullyParallel would start a second function server and collide on the secret.
+test.describe.configure({ mode: 'serial', timeout: 240_000 });
 
 /** The real worker is started once per spec file, inside the E2E lock. */
 test.beforeAll(async () => {

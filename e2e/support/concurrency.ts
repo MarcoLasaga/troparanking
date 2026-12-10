@@ -307,14 +307,22 @@ export async function appUpdateBoard(
 ): Promise<AppApiResult<ConcurrencyBoard>> {
   return page.evaluate(
     async ({ boardId: id, patch: values, expectedVersion: version }) => {
-      const modulePath = '/src/lib/api.ts';
-      const api = (await import(/* @vite-ignore */ modulePath)) as {
-        updateBoard: (
-          id: string,
-          patch: Record<string, unknown>,
-          expectedVersion: number,
-        ) => Promise<ConcurrencyBoard>;
-      };
+      const api = (window as unknown as {
+        __rankedApi?: {
+          updateBoard: (
+            id: string,
+            patch: Record<string, unknown>,
+            expectedVersion: number,
+          ) => Promise<ConcurrencyBoard>;
+        };
+      }).__rankedApi;
+      if (!api) {
+        return {
+          ok: false as const,
+          code: 'missing_test_hook',
+          message: 'The E2E build did not expose window.__rankedApi (VITE_E2E_HOOK).',
+        };
+      }
       try {
         const row = await api.updateBoard(id, values, version);
         return { ok: true as const, value: row };
@@ -340,14 +348,22 @@ export async function appUpdateFriend(
 ): Promise<AppApiResult<ConcurrencyFriend>> {
   return page.evaluate(
     async ({ friendId: id, patch: values, expectedVersion: version }) => {
-      const modulePath = '/src/lib/api.ts';
-      const api = (await import(/* @vite-ignore */ modulePath)) as {
-        updateFriendRow: (
-          id: string,
-          patch: Record<string, unknown>,
-          expectedVersion: number,
-        ) => Promise<ConcurrencyFriend>;
-      };
+      const api = (window as unknown as {
+        __rankedApi?: {
+          updateFriendRow: (
+            id: string,
+            patch: Record<string, unknown>,
+            expectedVersion: number,
+          ) => Promise<ConcurrencyFriend>;
+        };
+      }).__rankedApi;
+      if (!api) {
+        return {
+          ok: false as const,
+          code: 'missing_test_hook',
+          message: 'The E2E build did not expose window.__rankedApi (VITE_E2E_HOOK).',
+        };
+      }
       try {
         const row = await api.updateFriendRow(id, values, version);
         return { ok: true as const, value: row };
