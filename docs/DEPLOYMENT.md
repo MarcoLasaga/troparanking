@@ -4,8 +4,8 @@
 project builds the private fork `TrishchanJimenez/troparanking`; the canonical
 `MarcoLasaga/troparanking` repo is not owned by the deploying account. Push `main` to the
 `fork` remote to trigger a deploy (the checkout has both `origin` and `fork` configured).
-The hosted Supabase project is fully migrated, and the checklist in section 5 passed on
-2026-12-10 against commit `2103cbd`.
+The hosted Supabase project is fully migrated (through `20261210000015`), and the checklist in
+section 5 passed on 2026-12-10 against commit `2103cbd`.
 
 The app is a Vite SPA. Any host that serves `dist/` and rewrites unknown routes to `index.html` works.
 

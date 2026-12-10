@@ -135,12 +135,17 @@ layout, theme toggle, and PNG export.
 
 ## Not verified
 
-- **Hosted migrations 06–15 and their behaviour (#14).** Invitation lock/policy, hardening
-  and retention, private Presence, board version/respace, ownership, cosmetic activity,
-  quotas, the storage delete policy, and the no-op reorder are local-only until #14 is
-  applied and checked. Apply 06–15, not just 06–13.
-- Supabase anonymous sign-in and email linking in a **hosted** project. They are verified
-  locally with real GoTrue + Mailpit; the hosted smoke still uses disposable email users.
+- **Hosted behaviour of migrations 06–13 (#14/#21).** The schema is applied through 15 and
+  the 14–15 structural checks pass, but the hosted invitation-lock/policy,
+  hardening/retention, private Presence, board version/respace, ownership, cosmetic-activity,
+  and quota/rate-limit behaviour still need their hosted checks recorded. Quotas and rate
+  limits are tracked by #21.
+- **Hosted Realtime "Allow public access" setting.** The private-presence policies are
+  installed; confirm the dashboard setting is OFF before treating private Presence as fully
+  verified.
+- Hosted **email** sign-in and linking. Anonymous guest sessions are verified on the
+  deployment; the magic-link/email-linking path is verified locally against real GoTrue +
+  Mailpit only.
 - **WebKit mobile coverage in CI.** `e2e/mobile.spec.ts` is authored for both mobile
   projects, but the `E2E` workflow must install WebKit and run
   `--project=mobile-chromium --project=mobile-webkit e2e/mobile.spec.ts`; until that run is
@@ -149,10 +154,11 @@ layout, theme toggle, and PNG export.
 - Touch drag on **physical** phones. Emulation is not hardware coverage; press-and-hold
   ergonomics, overscroll, safe areas, virtual-keyboard resize, and screen-reader drags stay
   manual.
-- Deployment to Vercel/Netlify (#10); no canonical host or hosting credentials. Use
-  `docs/DEPLOYMENT.md`.
+- **Automated production deployment coverage (#10).** The deployed origin and post-deploy
+  checklist passed manually; the Playwright deep-link/rewrite coverage remains to be recorded
+  against https://troparanking.vercel.app. Use `docs/DEPLOYMENT.md`.
 - Hosted-origin CORS during PNG export. It is covered against local Storage by #5; repeat it
-  on the deployed origin after #14.
+  on the deployed origin.
 - Realtime tab-visibility resync after a long hidden interval (manual browser check).
 - Self-serve account deletion: the `RESTRICT` policy is proven through the auth admin API,
   but the app exposes no deletion screen.
