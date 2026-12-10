@@ -101,11 +101,17 @@ mobile spec, holding `/home/lance/.tmp/ranked-e2e.lock` for each run.
 Run: `run_562be4739b53`. All lanes were started from `main` at `489fcd9` with the
 `opencode` worker agent.
 
-**Concurrency limit: 3 OpenCode workers.** Starting all eight at once saturated the
-OpenCode session SQLite store (`SQLiteError: database is locked`), so five lanes were
-stopped and queued. Keep at most three running; start the next lane when one reports.
-The dispatch IDs for the queued lanes below are from the first attempt and will be
-replaced when they restart.
+**Execution note (2026-12-10).** Eight concurrent Orca OpenCode workers saturated the
+OpenCode session store (`SQLiteError: database is locked`), so the rollout is capped at
+three active lanes. Orca-hosted workers then hit a second blocker: the OpenCode free
+model quota is exhausted, Orca's structured OpenCode server rejects every
+`opencode-go/*` model (`model not found`), the Codex pane token is expired, and the
+Claude gateway hangs. The three active lanes therefore run as in-harness subagents in
+their worktrees; the remaining five stay queued until an Orca agent is authenticated
+again or a slot frees up. Keep at most three active lanes.
+
+The dispatch IDs below are a record of the initial Orca attempts, not the current
+runners.
 
 | Lane | Dispatch | Worktree |
 |---|---|---|
