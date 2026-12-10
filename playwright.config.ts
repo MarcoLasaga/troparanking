@@ -20,17 +20,24 @@ if (isDeployed && !deployedBaseURL) {
   throw new Error('E2E_MODE=deployed requires E2E_BASE_URL.');
 }
 
+// Desktop specs assume a desktop-width board and mouse drags; the mobile spec
+// exercises touch, small-screen layout, theme and reduced motion. Keeping the
+// two sets on their own projects avoids running every desktop scenario at
+// 390 px and makes the mobile projects cheap.
 const localProjects: Project[] = [
   {
     name: 'desktop-chromium',
+    testIgnore: /mobile\.spec\.ts/,
     use: { ...devices['Desktop Chrome'], baseURL: localBaseURL },
   },
   {
     name: 'mobile-chromium',
+    testMatch: /mobile\.spec\.ts/,
     use: { ...devices['Pixel 7'], hasTouch: true, baseURL: localBaseURL },
   },
   {
     name: 'mobile-webkit',
+    testMatch: /mobile\.spec\.ts/,
     use: { ...devices['iPhone 14'], hasTouch: true, baseURL: localBaseURL },
   },
 ];
@@ -53,10 +60,12 @@ for (const [key, value] of Object.entries(process.env)) {
 const deployedProjects: Project[] = [
   {
     name: 'deployed-desktop-chromium',
+    testIgnore: /mobile\.spec\.ts/,
     use: { ...devices['Desktop Chrome'], baseURL: deployedBaseURL },
   },
   {
     name: 'deployed-mobile-chromium',
+    testMatch: /mobile\.spec\.ts/,
     use: { ...devices['Pixel 7'], hasTouch: true, baseURL: deployedBaseURL },
   },
 ];

@@ -64,8 +64,9 @@ That command:
 5. Starts Playwright. Playwright starts `scripts/e2e-server.mjs`, which builds
    the app once into `.e2e/dist` and serves that build through Vite's preview
    server with a generated env directory, then runs the suite on
-   `desktop-chromium` and `mobile-chromium`. The CI workflow runs all three
-   projects, including `mobile-webkit`.
+   `desktop-chromium` and `mobile-chromium`. Desktop specs run only on the
+   desktop project; `mobile.spec.ts` runs on the mobile projects. The CI
+   workflow runs all three projects, including `mobile-webkit`.
 
 The preview server is deliberate: serving a production build avoids the dev
 server's on-demand module transform on every page load, which dominates a suite
