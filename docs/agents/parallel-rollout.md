@@ -24,7 +24,7 @@ the E2E queue serially.
 |---|---|---|---|---|---|
 | code | `code-uploads-quotas` | `lane/hardening-uploads-quotas` | #15, #11, #21 | `src/hooks/BoardContext.tsx`, `src/components/board/AddFriendsDialog.tsx`, `src/lib/api.ts`, `src/lib/errors.ts`, `src/lib/images.ts`, `supabase/migrations/20261210000014_*`, `20261210000015_*`, `supabase/setup.sql`, `supabase/tests/storage_cleanup.sql`, `supabase/tests/quotas.sql`, `e2e/bulk-add.spec.ts` | verified (`90aef78`; queue 33/33) |
 | realtime | `verify-realtime` | `verify/realtime-presence` | #4 | `src/hooks/useBoardRealtime.ts`, `e2e/collaboration.spec.ts` | verified (`a028417`; queue 33/33) |
-| storage | `verify-storage` | `verify/storage-images` | #5 | `src/lib/images.ts`, `src/lib/exportPng.ts`, `src/lib/duplicate.ts`, `src/components/board/FriendImage.tsx`, `e2e/images.spec.ts` | merged (`3bdb6f0`; lane 9/9); awaiting queue |
+| storage | `verify-storage` | `verify/storage-images` | #5 | `src/lib/images.ts`, `src/lib/exportPng.ts`, `src/lib/duplicate.ts`, `src/components/board/FriendImage.tsx`, `e2e/images.spec.ts` | verified (`3bdb6f0`; lane 9/9; queue 61/61) |
 | auth | `verify-auth` | `verify/anonymous-auth` | #6 | `src/hooks/useAuth.tsx`, `src/pages/SignInPage.tsx`, `e2e/auth.spec.ts` | verified (`375db2f`; lane 6/6; queue 51/51) |
 | access | `verify-access` | `verify/invitations-access` | #7, #18, #19 | `src/components/board/ShareDialog.tsx`, join/member UI, `e2e/access-control.spec.ts` | verified (`d168c41`; queue 33/33) |
 | concurrency | `verify-concurrency` | `verify/board-concurrency` | #8 | `e2e/concurrency.spec.ts` (implementation already landed) | verified (`dee3223`; D3/D4 fixed `3ed6437`; queue 51/51) |
@@ -137,7 +137,10 @@ mobile spec, holding `/home/lance/.tmp/ranked-e2e.lock` for each run. It picks a
 - Run 2, with auth + concurrency + D3/D4: **51 passed / 0 failed (5.5m)**. Specs:
   `smoke` (1), `collaboration` (4), `auth` (6), `access-control` (14), `concurrency` (12),
   `board-editing` (7), `bulk-add` (7).
-- Run 3 will add `images` (9), `first-run` (1), and, when ready, `mobile` on Chromium + WebKit.
+- Run 3, with storage + the release gate: **61 passed / 0 failed (6.8m)**. Specs: smoke (1),
+  collaboration (4), images (9), auth (6), access-control (14), concurrency (12),
+  board-editing (7), bulk-add (7), first-run (1).
+- Run 4 will add `mobile` on Chromium + WebKit after that lane merges.
 - **#12 release gate:** `npm run test:e2e:first-run` passed on the integration tree.
   Measured board creation → owner observing the editor's move: **10.6 s** (limit 300 s).
 
