@@ -80,19 +80,12 @@ async function clickFriendCard(page: Page, name: string): Promise<void> {
   await card.click();
 }
 
-/**
- * Read-only cards carry `aria-disabled="true"` from dnd-kit's disabled sortable,
- * so Playwright (correctly) refuses to click them. The documented keyboard path
- * still opens the friend dialog; the aria-disabled mismatch is reported as a
- * defect rather than papered over with `force: true`.
- */
+/** Read-only cards remain clickable; a click opens the read-only friend dialog. */
 async function openReadOnlyCard(page: Page, name: string): Promise<void> {
-  const card = page.locator('main').getByTitle(name).first();
-  await expect(card).toBeAttached({ timeout: 30_000 });
-  await card.evaluate((element) => element.scrollIntoView({ block: 'center' }));
-  const node = page.locator(`main [aria-label^="${name}."]`).first();
-  await node.focus();
-  await page.keyboard.press('e');
+  const card = page.locator(`main [aria-label^="${name}."]`).first();
+  await expect(card).toBeVisible({ timeout: 30_000 });
+  await card.scrollIntoViewIfNeeded();
+  await card.click();
 }
 
 async function openAddFriends(page: Page) {

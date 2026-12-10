@@ -55,6 +55,8 @@ export const FriendCard = memo(function FriendCard({ friend, size = 'md', ink, o
     animateLayoutChanges: () => false,
   });
 
+  // dnd-kit marks a disabled sortable as aria-disabled, but a read-only card
+  // is still a working control: it opens the read-only friend dialog.
   return (
     <motion.div layout="position" transition={{ duration: 0.2, ease: 'easeOut' }} className="shrink-0">
       <div
@@ -62,6 +64,7 @@ export const FriendCard = memo(function FriendCard({ friend, size = 'md', ink, o
         style={{ transform: CSS.Translate.toString(transform), transition }}
         {...attributes}
         {...listeners}
+        aria-disabled={undefined}
         aria-label={`${friend.name}. Press E to edit${canEdit ? ', Space to pick up and move' : ''}.`}
         onClick={() => {
           if (Date.now() - dragState.lastEnd < 300) return;
