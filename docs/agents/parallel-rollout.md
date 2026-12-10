@@ -22,14 +22,14 @@ the E2E queue serially.
 
 | Lane | Orca worktree | Branch | Issues | Owns (write) | Status |
 |---|---|---|---|---|---|
-| code | `code-uploads-quotas` | `lane/hardening-uploads-quotas` | #15, #11, #21 | `src/hooks/BoardContext.tsx`, `src/components/board/AddFriendsDialog.tsx`, `src/lib/api.ts`, `src/lib/errors.ts`, `src/lib/images.ts`, `supabase/migrations/20261210000014_*`, `20261210000015_*`, `supabase/setup.sql`, `supabase/tests/storage_cleanup.sql`, `supabase/tests/quotas.sql`, `e2e/bulk-add.spec.ts` | reported (`9eb1914`); D1/D2 fixed |
-| realtime | `verify-realtime` | `verify/realtime-presence` | #4 | `src/hooks/useBoardRealtime.ts`, `e2e/collaboration.spec.ts` | reported (`0acdef4`) |
+| code | `code-uploads-quotas` | `lane/hardening-uploads-quotas` | #15, #11, #21 | `src/hooks/BoardContext.tsx`, `src/components/board/AddFriendsDialog.tsx`, `src/lib/api.ts`, `src/lib/errors.ts`, `src/lib/images.ts`, `supabase/migrations/20261210000014_*`, `20261210000015_*`, `supabase/setup.sql`, `supabase/tests/storage_cleanup.sql`, `supabase/tests/quotas.sql`, `e2e/bulk-add.spec.ts` | verified (`90aef78`; queue 33/33) |
+| realtime | `verify-realtime` | `verify/realtime-presence` | #4 | `src/hooks/useBoardRealtime.ts`, `e2e/collaboration.spec.ts` | verified (`a028417`; queue 33/33) |
 | storage | `verify-storage` | `verify/storage-images` | #5 | `src/lib/images.ts`, `src/lib/exportPng.ts`, `src/lib/duplicate.ts`, `src/components/board/FriendImage.tsx`, `e2e/images.spec.ts` | running (branch includes code `57e75b2`) |
-| auth | `verify-auth` | `verify/anonymous-auth` | #6 | `src/hooks/useAuth.tsx`, `src/pages/SignInPage.tsx`, `e2e/auth.spec.ts` | queued (wave 2) |
-| access | `verify-access` | `verify/invitations-access` | #7, #18, #19 | `src/components/board/ShareDialog.tsx`, join/member UI, `e2e/access-control.spec.ts` | reported (`046b585`) |
-| concurrency | `verify-concurrency` | `verify/board-concurrency` | #8 | `e2e/concurrency.spec.ts` (implementation already landed) | queued (wave 2) |
+| auth | `verify-auth` | `verify/anonymous-auth` | #6 | `src/hooks/useAuth.tsx`, `src/pages/SignInPage.tsx`, `e2e/auth.spec.ts` | running (spec authored, iterating) |
+| access | `verify-access` | `verify/invitations-access` | #7, #18, #19 | `src/components/board/ShareDialog.tsx`, join/member UI, `e2e/access-control.spec.ts` | verified (`d168c41`; queue 33/33) |
+| concurrency | `verify-concurrency` | `verify/board-concurrency` | #8 | `e2e/concurrency.spec.ts` (implementation already landed) | running |
 | mobile | `verify-mobile` | `verify/mobile-touch` | #9 | `e2e/mobile.spec.ts`, layout/CSS components | queued (wave 2) |
-| editing | `verify-editing` | `verify/board-editing` | #13, #20 | `e2e/board-editing.spec.ts`, tier/friend dialogs, `src/lib/describeActivity.ts` | reported (`d6e30e3`) |
+| editing | `verify-editing` | `verify/board-editing` | #13, #20 | `e2e/board-editing.spec.ts`, tier/friend dialogs, `src/lib/describeActivity.ts` | verified (`7115ccf`; D1 fixme removed; queue 33/33) |
 
 Implementations for #8, #18, #19, #20 and most of #21 are already committed. Those lanes
 verify and close the gap; they do not re-implement.
@@ -110,6 +110,11 @@ It runs the desktop specs in one Playwright invocation with `--workers=1`, then 
 mobile spec, holding `/home/lance/.tmp/ranked-e2e.lock` for each run. It picks a free
 `E2E_PORT` automatically because a developer dev server often owns 5173; pass
 `E2E_PORT=<port>` to override.
+
+**Merged-tree result (2026-12-10, integration/parallel-hardening):** `./scripts/e2e-queue.sh`
+→ **33 passed / 0 failed (4.3m)**, desktop Chromium, one worker. Specs: `smoke`,
+`collaboration` (4), `access-control` (14), `board-editing` (7, D1 test now running),
+`bulk-add` (7). Run again after the remaining lanes merge.
 
 ## Dispatches
 
