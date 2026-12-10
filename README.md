@@ -64,7 +64,7 @@ tables to the **`supabase_realtime` publication** (that is how Realtime is enabl
 Check it worked:
 - **Storage**: a bucket named `friend-images` exists and is **not** public.
 - **Database -> Publications -> supabase_realtime**: `boards`, `board_members`, `tiers`, `friends`, `board_activity` are listed.
-- **Realtime -> Settings**: **Allow public access** is **OFF**. The board channel is private; Realtime Authorization
+- **Realtime -> Settings**: **Allow public access** is **OFF** (confirmed on the hosted **Ranked** project, 2026-12-10). The board channel is private; Realtime Authorization
   policies are only enforced when public Realtime access is disabled. Leaving it on lets anyone who knows a board
   UUID join the channel even though the tables themselves stay protected.
 

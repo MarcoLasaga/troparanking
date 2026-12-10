@@ -10,7 +10,8 @@ channel.
 In the Supabase dashboard open **Realtime -> Settings** and turn **Allow public access** **OFF**.
 This is required: the setting is what makes Realtime enforce private channels and the
 `realtime.messages` policies. It is a hosted project setting, not a migration, so it cannot be
-applied by `setup.sql` and is not changed automatically by this repository.
+applied by `setup.sql` and is not changed automatically by this repository. On the hosted
+**Ranked** project this was confirmed **OFF** on 2026-12-10.
 
 ## Database pieces
 
