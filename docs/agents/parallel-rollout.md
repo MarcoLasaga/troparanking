@@ -22,7 +22,7 @@ the E2E queue serially.
 
 | Lane | Orca worktree | Branch | Issues | Owns (write) | Status |
 |---|---|---|---|---|---|
-| code | `code-uploads-quotas` | `lane/hardening-uploads-quotas` | #15, #11, #21 | `src/hooks/BoardContext.tsx`, `src/components/board/AddFriendsDialog.tsx`, `src/lib/api.ts`, `src/lib/errors.ts`, `src/lib/images.ts`, `supabase/migrations/20261210000014_*`, `supabase/setup.sql`, `supabase/tests/storage_cleanup.sql`, `supabase/tests/quotas.sql`, `e2e/bulk-add.spec.ts` | running |
+| code | `code-uploads-quotas` | `lane/hardening-uploads-quotas` | #15, #11, #21 | `src/hooks/BoardContext.tsx`, `src/components/board/AddFriendsDialog.tsx`, `src/lib/api.ts`, `src/lib/errors.ts`, `src/lib/images.ts`, `supabase/migrations/20261210000014_*`, `supabase/setup.sql`, `supabase/tests/storage_cleanup.sql`, `supabase/tests/quotas.sql`, `e2e/bulk-add.spec.ts` | reported (`57e75b2`); D1/D2 follow-up running |
 | realtime | `verify-realtime` | `verify/realtime-presence` | #4 | `src/hooks/useBoardRealtime.ts`, `e2e/collaboration.spec.ts` | reported (`0acdef4`) |
 | storage | `verify-storage` | `verify/storage-images` | #5 | `src/lib/images.ts`, `src/lib/exportPng.ts`, `src/lib/duplicate.ts`, `src/components/board/FriendImage.tsx`, `e2e/images.spec.ts` | queued (wave 2) |
 | auth | `verify-auth` | `verify/anonymous-auth` | #6 | `src/hooks/useAuth.tsx`, `src/pages/SignInPage.tsx`, `e2e/auth.spec.ts` | queued (wave 2) |
@@ -80,7 +80,9 @@ verify and close the gap; they do not re-implement.
    code lane. They only add spec files and reports, so order is otherwise free.
 3. Docs pass (#16) on one branch, using the lane reports.
 4. Release gate #12 (blocked by #4–#7).
-5. Hosted rollout #14 (after #21 verified), then Realtime setting for #18.
+5. Hosted rollout #14 (after #21 verified). The code lane added migration 14
+   (`storage_delete_policy`) and may add 15 for D1, so #14 must apply 06–14/15, not just
+   06–13. Then turn off Realtime public access for #18.
 6. #10 deployed verification.
 7. Close #17, then #1.
 
