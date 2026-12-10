@@ -203,9 +203,9 @@ Uploads reuse the same generated path, so a retry does not fail with 409.
 
 ### Limits and quotas
 
-The numbers are enforced in the database, not just in the browser. They are verified locally,
-and the migrations through 015 are applied to the canonical hosted project; the hosted
-quota/rate-limit behaviour still needs its #21 verification recorded.
+The numbers are enforced in the database, not just in the browser. They are verified locally
+and against the canonical hosted project (2026-12-10), including the concurrent cap races and
+the per-minute write limit.
 
 | Limit | Value | Enforced by |
 |---|---|---|

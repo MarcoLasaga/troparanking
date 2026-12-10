@@ -126,12 +126,40 @@ the post-deploy checklist in `docs/DEPLOYMENT.md` passed.
 |---|---|
 | Hosted deployment | all 19 migrations applied; cleanup worker and cron deployed; bucket, RLS tables, and Realtime publication present |
 | Hosted migration structure (`issue-14-post-push-check.sql`) | migrations 14/15 recorded; browser Storage DELETE policy gone; `service_role` can still delete; `reorder_tiers` no-op branch installed with the rate limit; `prune_mutation_log` exists, is service-role-only, and its daily job is scheduled |
+| Hosted behaviour checks (2026-12-10) | 96 fixture assertions in rolled-back transactions plus four committed two-session races all passed: invitation TTL/expiry/revoke/max_uses/upgrade, payload/index/constraint/prune, board version/reorder/respace, ownership/`RESTRICT`, cosmetic activity, friend/tier/storage caps, grandfathering, and 60 writes/min; concurrent revoke-vs-redeem, friend cap, tier cap, and respace-vs-move. All disposable fixtures were removed; queue 0 and cleanup cron HTTP 200 |
 | Hosted cleanup worker and cron | minute cleanup and daily reconciliation scheduled; real upload → queue → delete and orphan → reconcile → delete both passed; cron requests returned HTTP 200 |
 | Hosted PostgREST API | a real auth user called `create_board`, `add_friends`, `add_tier`, `apply_friend_layout`, `reorder_tiers`, `create_invitation`, and `duplicate_board`; all replays returned the original result |
 | Hosted Realtime privacy | **Allow public access** confirmed **OFF** on 2026-12-10, so Realtime Authorization enforces the private channel policies; owner subscribed to the private `board:<id>` channel and saw Presence; an authenticated outsider and an unauthenticated client were denied |
 | Hosted storage cleanup | replaced/deleted images and the deleted board prefix were removed by the worker; pending queue drained; test rows cleared afterward |
 | Hosted browser smoke (2026-12-10) | Chromium through local Vite against the hosted API: create board, six tiers, add friends with/without a real image, signed-URL rendering, move in Classic, Iceberg, reload persistence, edits/activity, viewer invitation and upgrade, two-session Presence, live row update, image replacement, mobile 390 px check, remove friend/board; no console/page errors |
 | Deployed build (2026-12-10) | https://troparanking.vercel.app: deep links and `Referrer-Policy`, bundle key scan, board defaults, real image upload and refresh, Classic + Iceberg persistence, two-session Realtime and Presence, viewer read-only then editor upgrade, replaced/board-deleted objects removed by the hosted worker, 390 px overflow, no console/page errors; anonymous guests (no disposable accounts) |
+
+### Hosted behaviour checks (2026-12-10)
+
+These ran against the linked **Ranked** project with disposable fixtures. The transactional
+suites end in `rollback`; the four race checks commit only their fixtures and delete them
+immediately after the run. Command-level detail: `docs/agents/reports/hosted.md`.
+
+- **Invitations:** 72h default TTL, expired/revoked/invalid tokens, `max_uses=1` exhaustion,
+  viewer→editor upgrade without demotion, and editor revocation denied.
+- **Hardening:** `boards.settings` and `board_activity.metadata` constraints,
+  `add_friends` / `apply_friend_layout` payload guards, mutation-log and activity retention
+  clamps, and service-role-only prune grants.
+- **Board version / respace:** version bumps only on visible changes; stale board and tier
+  edits lose; expected-order reorder; stale and partial reorder rejection; respace spacing,
+  replay, unranked container, and no activity row.
+- **Ownership:** one-owner invariant, transfer rules, non-member target rejection,
+  `RESTRICT` owner deletion, and direct invariant violations.
+- **Activity:** server-derived `layout_applied`, no caller-supplied action, no
+  `tiers_reordered`, and no row for a no-op reorder.
+- **Quotas:** 500 friends, 30 tiers, and 250 MB of referenced images per board; replacement and
+  deletion recalculate usage; grandfathering; over-cap duplicate rejection; 60 writes/min
+  across boards; next-window recovery; independent per-user buckets; one slot per retried
+  request id.
+- **Two-session races:** concurrent revoke-vs-redeem (blocked ~9 s, failed
+  `invitation_revoked`, no membership), friend cap (one winner, 500 total, one
+  `friend_limit_reached`), tier cap (one winner, 30 total, one `tier_limit_reached`), and
+  respace-vs-move (the move survived and the other rows kept their new spacing).
 
 ## Mocked UI checks (historical)
 
@@ -143,11 +171,6 @@ layout, theme toggle, and PNG export.
 
 ## Not verified
 
-- **Hosted behaviour of migrations 06–13 (#14/#21).** The schema is applied through 15 and
-  the 14–15 structural checks pass, but the hosted invitation-lock/policy,
-  hardening/retention, private Presence, board version/respace, ownership, cosmetic-activity,
-  and quota/rate-limit behaviour still need their hosted checks recorded. Quotas and rate
-  limits are tracked by #21.
 - Hosted **Google** sign-in and guest linking. Anonymous guest sessions are verified on the
   deployment; the full Google round trip needs a real Google account and is manual.
 - Touch drag on **physical** phones. Emulation is not hardware coverage; press-and-hold
