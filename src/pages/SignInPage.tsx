@@ -13,7 +13,7 @@ import { isConfigured } from '@/lib/env';
 type Sent = null | 'save' | 'signin';
 
 export default function SignInPage() {
-  const { user, isAnonymous, loading, signOut } = useAuth();
+  const { user, isAnonymous, loading, error: authError, signOut } = useAuth();
   const [email, setEmail] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -29,8 +29,16 @@ export default function SignInPage() {
     try {
       // 1) A guest with a NEW email: attach the email to this same guest account, so the boards made here are kept.
       if (user && isAnonymous) {
-        const { error: linkError } = await supabase.auth.updateUser({ email: address }, { emailRedirectTo: redirectTo });
-        if (!linkError) return setSent('save');
+        const { data, error: linkError } = await supabase.auth.updateUser({ email: address }, { emailRedirectTo: redirectTo });
+        if (!linkError) {
+          // Projects with confirmations disabled apply the change immediately and
+          // send no message; do not claim an email is on its way in that case.
+          if (data.user && !data.user.is_anonymous && data.user.email_confirmed_at) {
+            setSent(null);
+            return;
+          }
+          return setSent('save');
+        }
         if (!/already|registered|exists/i.test(linkError.message)) throw linkError;
         // the email already belongs to an account: fall through and sign in to it instead
       }
@@ -88,6 +96,7 @@ export default function SignInPage() {
             </>
           ) : (
             <>
+              {authError && <p role="alert" className="text-sm text-danger">{authError}</p>}
               <Mail size={22} className="text-muted" />
               <div>
                 <h1 className="text-3xl font-semibold tracking-[-0.03em]">Keep your boards</h1>

@@ -17,6 +17,7 @@ interface AuthCtx {
 
 const Ctx = createContext<AuthCtx | null>(null);
 const NAME_KEY = 'ranked.displayName';
+const LINK_ERROR = 'That sign-in link is invalid or has expired. Request a new one.';
 
 function readName(): string {
   try {
@@ -24,6 +25,32 @@ function readName(): string {
   } catch {
     return '';
   }
+}
+
+/**
+ * Magic-link and confirmation links redirect with an error in the URL fragment
+ * (`#error=access_denied&error_code=otp_expired`). supabase-js reports that to
+ * its initializer but `getSession()` hides it, which used to leave the visitor
+ * silently signed in as a new guest. Read it ourselves before the client
+ * initializes. The fragment is deliberately left in place: React StrictMode
+ * runs this effect twice, and stripping it would hide the message from the
+ * second pass. Valid links carry `access_token` and are not errors.
+ */
+function readLinkError(): string | null {
+  if (typeof window === 'undefined') return null;
+  const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+  if (hash.get('access_token')) return null;
+  const query = new URLSearchParams(window.location.search);
+  const get = (key: string) => hash.get(key) ?? query.get(key);
+  const description = get('error_description');
+  const code = get('error_code');
+  const error = get('error');
+
+  if (!description && !code && !error) return null;
+
+  return /expired|invalid|otp/i.test(`${description ?? ''} ${code ?? ''}`)
+    ? LINK_ERROR
+    : description || 'Sign-in failed. Request a new link.';
 }
 
 /**
@@ -41,6 +68,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!isConfigured) return;
     let cancelled = false;
+    const linkError = readLinkError();
     setLoading(true);
     setError(null);
 
@@ -54,7 +82,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (res.error) throw res.error;
           session = res.data.session;
         }
-        if (!cancelled) setUser(session?.user ?? null);
+        if (!cancelled) {
+          setUser(session?.user ?? null);
+          if (linkError) setError(linkError);
+        }
       } catch (e) {
         const msg = (e as { message?: string })?.message ?? 'Could not start a guest session.';
         if (!cancelled) {
