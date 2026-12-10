@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Copy, LogOut, RotateCcw, Trash2, UserMinus } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Copy, Crown, LogOut, RotateCcw, Trash2, UserMinus } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import * as api from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
@@ -11,8 +11,8 @@ import { Field, Select, TextInput } from '@/components/ui/Field';
 import { Avatar } from '@/components/ui/Portrait';
 import { useToast } from '@/components/ui/Toast';
 import { toAppError } from '@/lib/errors';
-import { removeImages } from '@/lib/images';
 import { duplicateBoardWithImages } from '@/lib/duplicate';
+import { newRequestId } from '@/lib/request';
 import { boardNameSchema, displayNameSchema, firstError } from '@/lib/schemas';
 import type { Role } from '@/types';
 
@@ -33,20 +33,35 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
   const [name, setName] = useState('');
   const [me, setMe] = useState('');
   const [dupBusy, setDupBusy] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<null | 'clear' | 'delete' | 'leave'>(null);
+  const [confirm, setConfirm] = useState<null | 'clear' | 'delete' | 'leave' | { transfer: string; name: string }>(null);
+  const dupRequestId = useRef(newRequestId());
 
   useEffect(() => {
-    if (open) { setName(state.board?.name ?? ''); setMe(displayName); }
+    if (open) {
+      setName(state.board?.name ?? '');
+      setMe(displayName);
+      dupRequestId.current = newRequestId();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  // Follow the server value when it changes under us (another client renamed
+  // the board, or a conflict made us reload).
+  useEffect(() => {
+    if (open) setName(state.board?.name ?? '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, state.board?.name]);
 
   const board = state.board;
   if (!board) return null;
 
-  const saveName = () => {
+  const saveName = async () => {
     const err = firstError(boardNameSchema.safeParse(name));
     if (err) return toast.push(err, 'error');
-    if (name.trim() !== board.name) void actions.updateBoard({ name: name.trim() });
+    if (name.trim() === board.name) return;
+    // A conflict toast + reload is shown by BoardContext; keep the dialog open
+    // and let the effect above put the latest name back in the field.
+    await actions.updateBoard({ name: name.trim() }).catch(() => undefined);
   };
 
   const saveMe = async () => {
@@ -59,7 +74,8 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
   const duplicate = async () => {
     setDupBusy('Copying board...');
     try {
-      const { boardId: id, failed } = await duplicateBoardWithImages(boardId, `${board.name} copy`.slice(0, 80), (d, t) => setDupBusy(t ? `Copying pictures ${d}/${t}...` : 'Copying board...'));
+      const { boardId: id, failed } = await duplicateBoardWithImages(boardId, `${board.name} copy`.slice(0, 80), dupRequestId.current, (d, t) => setDupBusy(t ? `Copying pictures ${d}/${t}...` : 'Copying board...'));
+      dupRequestId.current = newRequestId();
       if (failed) toast.push(`${failed} picture(s) could not be copied.`, 'info');
       onClose();
       navigate(`/b/${id}`);
@@ -72,8 +88,16 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
   const removeMember = async (userId: string) => {
     try { await api.removeMember(boardId, userId); } catch (e) { toast.push(toAppError(e).message, 'error'); }
   };
+  const transferOwnership = async (userId: string) => {
+    try {
+      await api.transferOwnership(boardId, userId);
+      await actions.resync();
+      toast.push('Ownership transferred.', 'success');
+    } catch (e) { toast.push(toAppError(e).message, 'error'); }
+  };
 
   const members = [...state.members].sort((a, b) => (a.role === 'owner' ? -1 : b.role === 'owner' ? 1 : a.display_name.localeCompare(b.display_name)));
+  const transferTarget = confirm !== null && typeof confirm === 'object' ? confirm : null;
 
   return (
     <>
@@ -113,6 +137,14 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
                           <option value="editor">Editor</option>
                           <option value="viewer">Viewer</option>
                         </Select>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`Transfer ownership to ${m.display_name}`}
+                          title={`Transfer ownership to ${m.display_name}`}
+                          icon={<Crown size={15} />}
+                          onClick={() => setConfirm({ transfer: m.user_id, name: m.display_name })}
+                        />
                         <Button size="sm" variant="ghost" aria-label={`Remove ${m.display_name}`} icon={<UserMinus size={15} />} onClick={() => void removeMember(m.user_id)} />
                       </>
                     ) : (
@@ -152,12 +184,11 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
       />
       <ConfirmDialog
         open={confirm === 'delete'} danger title="Delete this board?"
-        message="The board, every friend, all pictures and the activity history are permanently deleted for everyone. This cannot be undone."
+        message="The board, every friend, all pictures and the activity history are deleted for everyone. Picture files are removed by the storage cleanup worker. This cannot be undone."
         confirmLabel="Delete board" onClose={() => setConfirm(null)}
         onConfirm={async () => {
           try {
-            const paths = Object.values(state.friends).map((f) => f.image_path).filter((p): p is string => !!p);
-            await removeImages(paths).catch(() => undefined);
+            // The database trigger queues every friend image before the cascade.
             await api.deleteBoard(boardId);
             navigate('/boards');
           } catch (e) { toast.push(toAppError(e).message, 'error'); }
@@ -171,6 +202,15 @@ export function SettingsDialog({ open, onClose }: { open: boolean; onClose: () =
           try { if (user) await api.removeMember(boardId, user.id); navigate('/boards'); }
           catch (e) { toast.push(toAppError(e).message, 'error'); }
         }}
+      />
+      <ConfirmDialog
+        open={!!transferTarget} danger
+        title={`Make ${transferTarget?.name ?? 'this member'} the owner?`}
+        message={transferTarget
+          ? `${transferTarget.name} becomes the board owner and can manage people, delete the board, and transfer ownership again. You stay on the board as an editor.`
+          : ''}
+        confirmLabel="Transfer ownership" onClose={() => setConfirm(null)}
+        onConfirm={async () => { if (transferTarget) await transferOwnership(transferTarget.transfer); }}
       />
     </>
   );

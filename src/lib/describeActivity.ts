@@ -34,18 +34,12 @@ export function describeActivity(a: Activity): { actor: string; text: string } {
       return { actor, text: `changed the colour of the ${s(m.name)} tier` };
     case 'tier_deleted':
       return { actor, text: `deleted the ${s(m.name)} tier` };
-    case 'tiers_reordered':
-      return { actor, text: 'reordered the tiers' };
+    case 'layout_applied':
+      return { actor, text: 'applied a layout change' };
     case 'title_changed':
       return { actor, text: `changed the title to "${s(m.to)}"` };
     case 'board_renamed':
       return { actor, text: `renamed the board to "${s(m.to)}"` };
-    case 'rankings_randomized':
-      return { actor, text: 'randomized the unranked friends' };
-    case 'rankings_cleared':
-      return { actor, text: 'cleared all rankings' };
-    case 'rankings_restored':
-      return { actor, text: 'restored an earlier arrangement' };
     case 'member_joined':
       return { actor: s(m.name, actor), text: `joined as ${s(m.role, 'member')}` };
     case 'member_role_changed':
@@ -54,6 +48,8 @@ export function describeActivity(a: Activity): { actor: string; text: string } {
       return { actor, text: m.self ? 'left the board' : `removed ${s(m.name)} from the board` };
     case 'invitation_revoked':
       return { actor, text: 'revoked an invitation link' };
+    case 'ownership_transferred':
+      return { actor, text: `made ${s(m.to)} the owner` };
     default:
       return { actor, text: a.action.replace(/_/g, ' ') };
   }

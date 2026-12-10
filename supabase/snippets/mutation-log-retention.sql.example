@@ -1,0 +1,22 @@
+-- RANKED :: mutation_log retention
+-- Run once in the hosted SQL editor after pg_cron is enabled. This schedules a
+-- daily delete of mutation_log rows older than 7 days (the RPC clamps to 1-365).
+-- prune_mutation_log is service-role-only; pg_cron runs it as the database owner.
+--
+-- Do not expose this RPC to anon/authenticated, and do not put invite tokens or
+-- the cleanup secret in the job definition.
+
+select cron.schedule(
+  'prune-mutation-log',
+  '30 3 * * *',
+  $$select public.prune_mutation_log(7);$$
+);
+
+-- Inspect the job and its recent runs:
+--   select * from cron.job where jobname = 'prune-mutation-log';
+--   select * from cron.job_run_details
+--    where jobid = (select jobid from cron.job where jobname = 'prune-mutation-log')
+--    order by start_time desc limit 10;
+--
+-- To remove it:
+--   select cron.unschedule('prune-mutation-log');

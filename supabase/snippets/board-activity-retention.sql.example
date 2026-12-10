@@ -1,0 +1,25 @@
+-- RANKED :: board_activity retention
+-- The activity feed is cosmetic, not an audit log. Run once in the hosted SQL
+-- editor after pg_cron is enabled. This schedules a daily delete of activity
+-- older than 365 days (the RPC clamps to 7-3650 days).
+-- prune_board_activity is service-role-only; pg_cron runs it as the database
+-- owner.
+--
+-- Do not expose this RPC to anon/authenticated. Retention is a product choice:
+-- shorten the window if the feed grows too large, or skip this job and keep the
+-- cosmetic history indefinitely.
+
+select cron.schedule(
+  'prune-board-activity',
+  '45 3 * * *',
+  $$select public.prune_board_activity(365);$$
+);
+
+-- Inspect the job and its recent runs:
+--   select * from cron.job where jobname = 'prune-board-activity';
+--   select * from cron.job_run_details
+--    where jobid = (select jobid from cron.job where jobname = 'prune-board-activity')
+--    order by start_time desc limit 10;
+--
+-- To remove it:
+--   select cron.unschedule('prune-board-activity');

@@ -7,6 +7,8 @@ export interface Board {
   description: string;
   owner_id: string;
   settings: Record<string, unknown>;
+  /** Optimistic-concurrency token; bumped only when visible board content changes. */
+  version: number;
   created_at: string;
   updated_at: string;
 }
@@ -56,6 +58,7 @@ export interface Invitation {
   expires_at: string;
   revoked_at: string | null;
   use_count: number;
+  max_uses: number | null;
   created_at: string;
 }
 

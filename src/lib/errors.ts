@@ -7,6 +7,7 @@ export type ErrorCode =
   | 'invitation_invalid'
   | 'invitation_expired'
   | 'invitation_revoked'
+  | 'invitation_exhausted'
   | 'limit'
   | 'unknown';
 
@@ -31,9 +32,19 @@ const FRIENDLY: Record<string, [ErrorCode, string]> = {
   invitation_invalid: ['invitation_invalid', 'This invitation link is not valid.'],
   invitation_expired: ['invitation_expired', 'This invitation link has expired. Ask the owner for a new one.'],
   invitation_revoked: ['invitation_revoked', 'This invitation link was revoked by the board owner.'],
+  invitation_exhausted: ['invitation_exhausted', 'This invitation link has reached its join limit. Ask the owner for a new one.'],
   board_limit_reached: ['limit', 'You have reached the limit of 50 boards.'],
+  friend_limit_reached: ['limit', 'This board already has the maximum of 500 friends. Remove someone before adding more.'],
+  tier_limit_reached: ['limit', 'This board already has the maximum of 30 tiers. Delete a tier before adding another.'],
+  storage_limit_reached: ['limit', 'This board has reached its 250 MB image limit. Remove some pictures before adding more.'],
+  rate_limited: ['limit', 'Too many changes in a minute. Wait a moment and try again.'],
   too_many_invitations: ['limit', 'There are already 25 active invitation links. Revoke one first.'],
+  tier_order_conflict: ['conflict', 'Someone else reordered the tiers. Refresh and try again.'],
   forbidden: ['permission', 'You do not have permission to do that.'],
+  target_not_member: ['invalid', 'That person needs to be a member before they can own the board.'],
+  invalid_target: ['invalid', 'Choose another member to own this board.'],
+  owner_membership_missing: ['invalid', 'The board owner membership is missing. Refresh and try again.'],
+  board_owner_invariant: ['invalid', 'The board must have exactly one owner. Refresh and try again.'],
   image_not_in_board: ['invalid', 'That image does not belong to this board.'],
   tier_not_in_board: ['invalid', 'That tier does not belong to this board.'],
 };

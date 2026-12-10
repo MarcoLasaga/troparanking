@@ -2,10 +2,11 @@ import {
   createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode,
 } from 'react';
 import * as api from '@/lib/api';
-import { toAppError } from '@/lib/errors';
+import { AppError, toAppError } from '@/lib/errors';
 import { withRetry } from '@/lib/retry';
-import { evenlySpaced, gapTooSmall, positionBetween, POSITION_STEP } from '@/lib/position';
-import { newImagePath, prepareImage, removeImages, uploadImage } from '@/lib/images';
+import { newRequestId } from '@/lib/request';
+import { gapTooSmall, positionBetween, POSITION_STEP } from '@/lib/position';
+import { newImagePath, prepareImage, uploadImage } from '@/lib/images';
 import type {
   ConnectionState, Friend, LayoutMove, PresenceUser, Role, SaveState, Tier,
 } from '@/types';
@@ -59,6 +60,9 @@ interface BoardCtx {
   presence: PresenceUser[];
   canUndo: boolean;
   canRedo: boolean;
+  activityHasMore: boolean;
+  activityLoading: boolean;
+  loadMoreActivity: () => Promise<void>;
   actions: BoardActions;
 }
 
@@ -70,12 +74,23 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
   const [state, dispatch] = useReducer(boardReducer, initialBoardState);
   const stateRef = useRef(state);
   stateRef.current = state;
+  // Versions only increase on the server, so a pending optimistic row (which
+  // keeps the old version) can never lower this.
+  const boardVersion = useRef<number | null>(null);
+  if (state.board && state.board.version > (boardVersion.current ?? 0)) {
+    boardVersion.current = state.board.version;
+  }
+  // Metadata writes are serialised per client so two quick edits use the
+  // version produced by the first one instead of conflicting with themselves.
+  const boardWrite = useRef<Promise<void>>(Promise.resolve());
   const pending = useRef(new Map<string, number>());
   const [save, setSave] = useState<SaveState>('saved');
   const inflight = useRef(0);
   const lastFailed = useRef(false);
   const undoStack = useRef<HistoryEntry[]>([]);
   const redoStack = useRef<HistoryEntry[]>([]);
+  const [activityHasMore, setActivityHasMore] = useState(true);
+  const [activityLoading, setActivityLoading] = useState(false);
   const [, bump] = useReducer((x: number) => x + 1, 0);
 
   // ---------------------------------------------------------------- loading
@@ -83,13 +98,12 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
     try {
       const bundle = await withRetry(() => api.fetchBoardBundle(boardId));
       dispatch({ type: 'loaded', bundle });
+      setActivityHasMore(bundle.activity.length >= api.ACTIVITY_PAGE_SIZE);
     } catch (e) {
       const err = toAppError(e);
-      if (stateRef.current.status !== 'ready') {
-        dispatch({
-          type: 'failed', message: err.message,
-          kind: err.code === 'notfound' || err.code === 'permission' ? 'notfound' : 'other',
-        });
+      const accessLost = err.code === 'notfound' || err.code === 'permission';
+      if (accessLost || stateRef.current.status !== 'ready') {
+        dispatch({ type: 'failed', message: err.message, kind: accessLost ? 'notfound' : 'other' });
       }
     }
   }, [boardId]);
@@ -98,18 +112,27 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
     dispatch({ type: 'reset' });
     undoStack.current = [];
     redoStack.current = [];
+    setActivityHasMore(true);
+    setActivityLoading(false);
+    boardVersion.current = null;
+    boardWrite.current = Promise.resolve();
     void load();
   }, [boardId, load]);
 
+  const selfMember = useMemo(
+    () => state.members.find((m) => m.user_id === user?.id) ?? null,
+    [state.members, user?.id],
+  );
+
   const { connection, presence } = useBoardRealtime({
-    boardId, userId: user?.id ?? null, name: displayName,
+    boardId, userId: user?.id ?? null, presenceName: selfMember?.display_name ?? displayName,
     enabled: state.status === 'ready', dispatch, pending, onResync: () => void load(),
   });
 
   // ---------------------------------------------------------------- derived
   const role = useMemo<Role | null>(
-    () => state.members.find((m) => m.user_id === user?.id)?.role ?? null,
-    [state.members, user?.id],
+    () => selfMember?.role ?? null,
+    [selfMember],
   );
   const canEdit = role === 'owner' || role === 'editor';
 
@@ -167,6 +190,27 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
     bump();
   };
 
+  // ------------------------------------------------------ activity paging
+  const loadMoreActivity = useCallback(async () => {
+    if (activityLoading || !activityHasMore) return;
+    const loaded = stateRef.current.activity;
+    const oldest = loaded[loaded.length - 1];
+    if (!oldest) {
+      setActivityHasMore(false);
+      return;
+    }
+    setActivityLoading(true);
+    try {
+      const items = await withRetry(() => api.fetchActivity(boardId, oldest.id));
+      dispatch({ type: 'activityPage', items });
+      setActivityHasMore(items.length >= api.ACTIVITY_PAGE_SIZE);
+    } catch (e) {
+      fail(e);
+    } finally {
+      setActivityLoading(false);
+    }
+  }, [boardId, activityLoading, activityHasMore, fail]);
+
   // --------------------------------------------------------- raw mutations
   const rawMove = useCallback(async (id: string, tierId: string | null, position: number) => {
     const cur = stateRef.current.friends[id];
@@ -196,7 +240,8 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
       friends: snapshot.map((f) => ({ ...f, tier_id: byId.get(f.id)!.tier_id, position: byId.get(f.id)!.position })),
     });
     try {
-      await track(withRetry(() => api.applyLayout(boardId, moves, action, meta)));
+      const requestId = newRequestId();
+      await track(withRetry(() => api.applyLayout(boardId, moves, action, meta, requestId)));
     } catch (e) {
       dispatch({ type: 'friends', friends: snapshot, force: true });
       throw e;
@@ -220,11 +265,17 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
       let prev = list[i - 1]?.position;
       let next = list[i]?.position;
       if (gapTooSmall(prev, next)) {
-        // positions have been halved too many times: respace this container, then place
-        const spaced = evenlySpaced(list.length).map((p) => p * 2);
-        await rawLayout(list.map((x, idx) => ({ id: x.id, tier_id: tierId, position: spaced[idx] })), null);
-        prev = spaced[i - 1];
-        next = spaced[i];
+        // Positions have been halved too many times. Re-space on the server,
+        // which locks this container and computes positions from current data;
+        // a concurrent move is therefore included or delayed, never erased.
+        const rows = await track(withRetry(() => api.respaceTier(boardId, tierId, newRequestId())));
+        dispatch({ type: 'friends', friends: rows });
+        const fresh = rows
+          .filter((x) => x.id !== friendId)
+          .sort((a, b) => a.position - b.position || a.created_at.localeCompare(b.created_at));
+        const target = Math.max(0, Math.min(index, fresh.length));
+        prev = fresh[target - 1]?.position;
+        next = fresh[target]?.position;
       }
       const position = positionBetween(prev, next);
       await rawMove(friendId, tierId, position);
@@ -235,25 +286,61 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
     } catch (e) {
       fail(e);
     }
-  }, [rawLayout, rawMove, fail]);
+  }, [boardId, track, rawMove, fail]);
 
   const addFriends: BoardActions['addFriends'] = useCallback(async (files, onItem, names) => {
     const uploaded: Array<{ name: string; image_path: string }> = [];
-    const queue = files.map((file, index) => ({ file, index }));
     files.forEach((_, i) => onItem(i, { state: 'queued', progress: 0 }));
 
+    // Best-effort pre-check. The database caps are authoritative; this only
+    // stops a batch that is already known not to fit before uploading files.
+    const quota = await api.getBoardQuota(boardId).catch(() => null);
+    let friendRoom = quota ? Math.max(0, quota.friend_limit - quota.friend_count) : files.length;
+    let storageRoom = quota ? Math.max(0, quota.storage_limit - quota.storage_bytes) : Number.POSITIVE_INFINITY;
+    let friendWarned = false;
+    let storageWarned = false;
+
+    const queue = files.map((file, index) => ({ file, index }));
     const worker = async () => {
       for (let job = queue.shift(); job; job = queue.shift()) {
         const { file, index } = job;
+        let reserved = false;
+        let reservedBytes = 0;
         try {
+          if (quota && friendRoom <= 0) {
+            if (!friendWarned) {
+              toast.push('This board already has the maximum of 500 friends. Remove someone before adding more.', 'error');
+              friendWarned = true;
+            }
+            onItem(index, { state: 'error', progress: 0, error: 'This board is full (500 friends).' });
+            continue;
+          }
           onItem(index, { state: 'preparing', progress: 0 });
           const img = await prepareImage(file);
+          if (quota && img.blob.size > storageRoom) {
+            if (!storageWarned) {
+              toast.push('This board has reached its 250 MB image limit. Remove some pictures before adding more.', 'error');
+              storageWarned = true;
+            }
+            onItem(index, { state: 'error', progress: 0, error: 'This picture would exceed the 250 MB board limit.' });
+            continue;
+          }
+          if (quota) {
+            friendRoom -= 1;
+            storageRoom -= img.blob.size;
+            reserved = true;
+            reservedBytes = img.blob.size;
+          }
           const path = newImagePath(boardId, img.ext);
           onItem(index, { state: 'uploading', progress: 0 });
           await withRetry(() => uploadImage(path, img.blob, (p) => onItem(index, { state: 'uploading', progress: p })), 2);
           uploaded.push({ name: names?.[index]?.trim() || friendNameFromFile(file.name), image_path: path });
           onItem(index, { state: 'done', progress: 1 });
         } catch (e) {
+          if (reserved) {
+            friendRoom += 1;
+            storageRoom += reservedBytes;
+          }
           onItem(index, { state: 'error', progress: 0, error: toAppError(e).message });
         }
       }
@@ -264,29 +351,37 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
     const unranked = byTierRef.current.get(null) ?? [];
     const base = unranked.length ? unranked[unranked.length - 1].position : 0;
     const items = uploaded.map((u, i) => ({ ...u, position: base + (i + 1) * POSITION_STEP }));
+    const requestId = newRequestId();
     try {
-      const rows = await track(withRetry(() => api.addFriends(boardId, items)));
+      const rows = await track(withRetry(() => api.addFriends(boardId, items, requestId)));
       dispatch({ type: 'friends', friends: rows });
       return rows.length;
     } catch (e) {
-      // the files are uploaded but no rows exist: clean up so nothing is orphaned
-      void removeImages(uploaded.map((u) => u.image_path)).catch(() => undefined);
+      // A retry may have committed rows before the response was lost. Queue the
+      // uploads instead of deleting them; the worker skips referenced paths.
+      void api.requestStorageCleanup(boardId, uploaded.map((u) => u.image_path)).catch(() => undefined);
       fail(e);
       return 0;
     }
-  }, [boardId, track, fail]);
+  }, [boardId, track, fail, toast]);
 
   const addFriendByName: BoardActions['addFriendByName'] = useCallback(async (name) => {
+    if (Object.keys(stateRef.current.friends).length >= 500) {
+      const err = new AppError('limit', 'This board already has the maximum of 500 friends. Remove someone before adding more.');
+      toast.push(err.message, 'error');
+      throw err;
+    }
     const unranked = byTierRef.current.get(null) ?? [];
     const base = unranked.length ? unranked[unranked.length - 1].position : 0;
+    const requestId = newRequestId();
     try {
-      const rows = await track(withRetry(() => api.addFriends(boardId, [{ name, image_path: null, position: base + POSITION_STEP }])));
+      const rows = await track(withRetry(() => api.addFriends(boardId, [{ name, image_path: null, position: base + POSITION_STEP }], requestId)));
       dispatch({ type: 'friends', friends: rows });
     } catch (e) {
       fail(e);
       throw e;
     }
-  }, [boardId, track, fail]);
+  }, [boardId, track, fail, toast]);
 
   /** expectedVersion is the version the person started editing from, so a concurrent edit is never overwritten silently. */
   const updateFriend: BoardActions['updateFriend'] = useCallback(async (id, patch, expectedVersion) => {
@@ -308,10 +403,9 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
       await track(uploadImage(path, img.blob, onProgress));
       const row = await track(withRetry(() => api.updateFriendRow(id, { image_path: path }, cur.version)));
       dispatch({ type: 'friend', friend: row });
-      if (cur.image_path) void removeImages([cur.image_path]).catch(() => undefined);
       return row;
     } catch (e) {
-      void removeImages([path]).catch(() => undefined);
+      void api.requestStorageCleanup(boardId, [path]).catch(() => undefined);
       fail(e);
       throw e;
     }
@@ -323,7 +417,6 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
     try {
       await track(withRetry(() => api.deleteFriendRow(id)));
       dispatch({ type: 'friendRemoved', id });
-      if (cur.image_path) void removeImages([cur.image_path]).catch(() => undefined);
     } catch (e) {
       fail(e);
       throw e;
@@ -331,16 +424,22 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
   }, [track, fail]);
 
   const addTier: BoardActions['addTier'] = useCallback(async (t) => {
+    if (stateRef.current.tiers.length >= 30) {
+      const err = new AppError('limit', 'This board already has the maximum of 30 tiers. Delete a tier before adding another.');
+      toast.push(err.message, 'error');
+      throw err;
+    }
     const tiers = stateRef.current.tiers;
     const position = (tiers[tiers.length - 1]?.position ?? 0) + 1;
+    const requestId = newRequestId();
     try {
-      const row = await track(withRetry(() => api.insertTier({ board_id: boardId, ...t, position })));
+      const row = await track(withRetry(() => api.insertTier({ board_id: boardId, ...t, position }, requestId)));
       dispatch({ type: 'tier', tier: row });
     } catch (e) {
       fail(e);
       throw e;
     }
-  }, [boardId, track, fail]);
+  }, [boardId, track, fail, toast]);
 
   const updateTier: BoardActions['updateTier'] = useCallback(async (id, patch) => {
     const cur = stateRef.current.tiers.find((t) => t.id === id);
@@ -351,8 +450,11 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
       const row = await track(withRetry(() => api.updateTier(id, patch, cur.version)));
       dispatch({ type: 'tier', tier: row });
       const apply = async (p: typeof before) => {
-        dispatch({ type: 'tier', tier: { ...(stateRef.current.tiers.find((t) => t.id === id) ?? row), ...p }, force: true });
-        const r = await track(withRetry(() => api.updateTier(id, p)));
+        // Undo/redo must pass the version currently on the server, so a newer
+        // edit wins with a clear conflict instead of being overwritten.
+        const latest = stateRef.current.tiers.find((t) => t.id === id) ?? row;
+        dispatch({ type: 'tier', tier: { ...latest, ...p }, force: true });
+        const r = await track(withRetry(() => api.updateTier(id, p, latest.version)));
         dispatch({ type: 'tier', tier: r });
       };
       record({ undo: () => apply(before), redo: () => apply({ ...before, ...patch }) });
@@ -389,11 +491,15 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
     [order[i], order[j]] = [order[j], order[i]];
     const prevOrder = tiers.map((t) => t.id);
     const apply = async (ids: string[]) => {
+      // The order the server must still hold for this write to be safe. A
+      // concurrent reorder changes it and makes this call conflict.
+      const expected = stateRef.current.tiers.map((t) => t.id);
       ids.forEach((tid, idx) => {
         const t = stateRef.current.tiers.find((x) => x.id === tid);
         if (t) dispatch({ type: 'tier', tier: { ...t, position: idx + 1 }, force: true });
       });
-      await track(withRetry(() => api.reorderTiers(boardId, ids)));
+      const requestId = newRequestId();
+      await track(withRetry(() => api.reorderTiers(boardId, ids, expected, requestId)));
     };
     try {
       await apply(order);
@@ -404,17 +510,26 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
     }
   }, [boardId, track, load, fail]);
 
-  const updateBoard: BoardActions['updateBoard'] = useCallback(async (patch) => {
-    const cur = stateRef.current.board;
-    if (!cur) return;
-    dispatch({ type: 'board', board: { ...cur, ...patch, updated_at: new Date(Date.parse(cur.updated_at) + 1).toISOString() } });
-    try {
-      const row = await track(withRetry(() => api.updateBoard(boardId, patch)));
-      dispatch({ type: 'board', board: row });
-    } catch (e) {
-      dispatch({ type: 'board', board: { ...cur, updated_at: new Date(Date.parse(cur.updated_at) + 2).toISOString() } });
-      fail(e);
-    }
+  const updateBoard: BoardActions['updateBoard'] = useCallback((patch) => {
+    const run = async () => {
+      const cur = stateRef.current.board;
+      if (!cur) return;
+      const expected = boardVersion.current ?? cur.version;
+      dispatch({ type: 'board', board: { ...cur, ...patch, updated_at: new Date(Date.parse(cur.updated_at) + 1).toISOString() } });
+      try {
+        const row = await track(withRetry(() => api.updateBoard(boardId, patch, expected)));
+        boardVersion.current = row.version;
+        dispatch({ type: 'board', board: row });
+      } catch (e) {
+        dispatch({ type: 'board', board: { ...cur, updated_at: new Date(Date.parse(cur.updated_at) + 2).toISOString() } });
+        fail(e);
+        throw e;
+      }
+    };
+    // Serialise this client's own metadata edits; a conflict is then always
+    // caused by another client, never by our own two rapid edits.
+    boardWrite.current = boardWrite.current.then(run, run);
+    return boardWrite.current;
   }, [boardId, track, fail]);
 
   const randomizeUnranked: BoardActions['randomizeUnranked'] = useCallback(async () => {
@@ -441,8 +556,8 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
     });
     const prev: LayoutMove[] = pool.map((f) => ({ id: f.id, tier_id: null, position: f.position }));
     try {
-      await rawLayout(moves, 'rankings_randomized', { count: moves.length });
-      record({ undo: () => rawLayout(prev, 'rankings_restored'), redo: () => rawLayout(moves, 'rankings_randomized', { count: moves.length }) });
+      await rawLayout(moves, 'layout_applied');
+      record({ undo: () => rawLayout(prev, 'layout_applied'), redo: () => rawLayout(moves, 'layout_applied') });
     } catch (e) {
       fail(e);
     }
@@ -457,8 +572,8 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
     const moves: LayoutMove[] = ranked.map((f, i) => ({ id: f.id, tier_id: null, position: base + (i + 1) * POSITION_STEP }));
     const prev: LayoutMove[] = ranked.map((f) => ({ id: f.id, tier_id: f.tier_id, position: f.position }));
     try {
-      await rawLayout(moves, 'rankings_cleared', { count: moves.length });
-      record({ undo: () => rawLayout(prev, 'rankings_restored'), redo: () => rawLayout(moves, 'rankings_cleared', { count: moves.length }) });
+      await rawLayout(moves, 'layout_applied');
+      record({ undo: () => rawLayout(prev, 'layout_applied'), redo: () => rawLayout(moves, 'layout_applied') });
     } catch (e) {
       fail(e);
     }
@@ -490,7 +605,8 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
     boardId, state, loading: state.status === 'loading', role, canEdit, isOwner: role === 'owner',
     tiers: state.tiers, friendsByTier, friendCount: Object.keys(state.friends).length,
     imageUrl, refreshImage: refresh, connection, save, presence,
-    canUndo: undoStack.current.length > 0, canRedo: redoStack.current.length > 0, actions,
+    canUndo: undoStack.current.length > 0, canRedo: redoStack.current.length > 0,
+    activityHasMore, activityLoading, loadMoreActivity, actions,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -24,12 +24,12 @@ export function BoardHeader() {
   const commitTitle = (value: string) => {
     const err = firstError(titleSchema.safeParse(value));
     if (err) return toast.push(err, 'error');
-    void actions.updateBoard({ title: value });
+    void actions.updateBoard({ title: value }).catch(() => undefined);
   };
   const commitSubtitle = (value: string) => {
     const err = firstError(subtitleSchema.safeParse(value));
     if (err) return toast.push(err, 'error');
-    void actions.updateBoard({ description: value });
+    void actions.updateBoard({ description: value }).catch(() => undefined);
   };
 
   return (
@@ -56,7 +56,7 @@ export function BoardHeader() {
             )}
           >
             {(close) => TITLE_IDEAS.map((t) => (
-              <MenuItem key={t} onClick={() => { close(); if (t !== board.title) void actions.updateBoard({ title: t }); }}>
+              <MenuItem key={t} onClick={() => { close(); if (t !== board.title) void actions.updateBoard({ title: t }).catch(() => undefined); }}>
                 {t}
               </MenuItem>
             ))}

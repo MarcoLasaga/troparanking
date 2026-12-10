@@ -18,7 +18,12 @@ export function StatusCluster({ showLabels = true }: { showLabels?: boolean }) {
         <span className={`h-2 w-2 rounded-full ${c.dot}`} />
         <span className={showLabels ? 'hidden lg:inline' : 'sr-only'}>{c.label}</span>
       </span>
-      <span className="inline-flex items-center gap-1.5" title={save === 'saved' ? 'All changes saved' : save === 'saving' ? 'Saving changes' : 'The last change was not saved'}>
+      <span
+        data-testid="save-state"
+        data-state={save}
+        className="inline-flex items-center gap-1.5"
+        title={save === 'saved' ? 'All changes saved' : save === 'saving' ? 'Saving changes' : 'The last change was not saved'}
+      >
         {save === 'saving' ? <Loader2 size={13} className="animate-spin" /> : save === 'error' ? <AlertTriangle size={13} className="text-danger" /> : <Check size={13} />}
         <span className={save === 'error' ? 'text-danger' : ''}>{save === 'saving' ? 'Saving' : save === 'error' ? 'Not saved' : 'Saved'}</span>
       </span>

@@ -1,0 +1,49 @@
+-- Replace <project-ref> and run after:
+--   1. deploying cleanup-storage
+--   2. storing the secret in Vault:
+--        select vault.create_secret('<secret>', 'cleanup_secret');
+--
+-- Requires pg_cron + pg_net (enabled on Supabase).
+
+-- Normal cleanup: every minute.
+select cron.schedule(
+  'cleanup-storage',
+  '* * * * *',
+  $$
+  select net.http_post(
+    url := 'https://<project-ref>.supabase.co/functions/v1/cleanup-storage',
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'x-cleanup-secret', (
+        select decrypted_secret
+          from vault.decrypted_secrets
+         where name = 'cleanup_secret'
+         limit 1
+      )
+    ),
+    body := '{}'::jsonb
+  ) as request_id;
+  $$
+);
+
+-- Reconciliation: daily at 03:15. One pass queues up to
+-- CLEANUP_RECONCILE_BATCH orphans; the next pass skips pending paths.
+select cron.schedule(
+  'cleanup-storage-reconcile',
+  '15 3 * * *',
+  $$
+  select net.http_post(
+    url := 'https://<project-ref>.supabase.co/functions/v1/cleanup-storage?reconcile=1',
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'x-cleanup-secret', (
+        select decrypted_secret
+          from vault.decrypted_secrets
+         where name = 'cleanup_secret'
+         limit 1
+      )
+    ),
+    body := '{}'::jsonb
+  ) as request_id;
+  $$
+);

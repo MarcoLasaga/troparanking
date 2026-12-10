@@ -154,7 +154,7 @@ export default function LandingPage() {
             <div>
               <h2 className="text-3xl font-semibold tracking-[-0.03em] sm:text-4xl">Everyone ranks at once.</h2>
               <p className="mt-4 max-w-md text-[15px] leading-relaxed text-muted">
-                Boards live in a real database and sync over realtime connections. See who is online, watch cards move as friends drag them, and read an activity log of every change.
+                Boards live in a real database and sync over realtime connections. See who is online, watch cards move as friends drag them, and follow a cosmetic feed of recent changes.
               </p>
               <ul className="mt-8 space-y-4 text-[15px]">
                 {[

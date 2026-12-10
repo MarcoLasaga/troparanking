@@ -1,5 +1,5 @@
--- RANKED :: optional demo seed
--- Creates one demo board (no images) owned by the first user in auth.users.
+-- RANKED :: optional sample seed
+-- Creates one sample board (no images) owned by the first user in auth.users.
 -- If nobody has signed in yet (no users), this file does nothing.
 do $$
 declare v_user uuid; v_board uuid; v_s uuid; v_a uuid; v_b uuid;
@@ -10,8 +10,8 @@ begin
     return;
   end if;
 
-  insert into public.boards (name, title, owner_id) values ('Demo Squad', 'Who Has the Best Aura?', v_user) returning id into v_board;
-  insert into public.board_members (board_id, user_id, role, display_name) values (v_board, v_user, 'owner', 'Demo Owner');
+  insert into public.boards (name, title, owner_id) values ('Sample Squad', 'Who Has the Best Aura?', v_user) returning id into v_board;
+  insert into public.board_members (board_id, user_id, role, display_name) values (v_board, v_user, 'owner', 'Sample Owner');
 
   perform set_config('ranked.bulk', 'on', true);
   insert into public.tiers (board_id, name, label, color, position) values

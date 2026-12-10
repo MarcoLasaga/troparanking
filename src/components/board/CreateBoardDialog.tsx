@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import * as api from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
@@ -6,6 +6,7 @@ import { Dialog } from '@/components/ui/Dialog';
 import { Button } from '@/components/ui/Button';
 import { Field, TextInput } from '@/components/ui/Field';
 import { toAppError } from '@/lib/errors';
+import { newRequestId } from '@/lib/request';
 import { boardNameSchema, displayNameSchema, titleSchema, firstError } from '@/lib/schemas';
 import { isConfigured } from '@/lib/env';
 
@@ -17,8 +18,15 @@ export function CreateBoardDialog({ open, onClose }: { open: boolean; onClose: (
   const [me, setMe] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const requestId = useRef(newRequestId());
 
-  useEffect(() => { if (open) { setMe(displayName); setError(null); } }, [open, displayName]);
+  useEffect(() => {
+    if (open) {
+      setMe(displayName);
+      setError(null);
+      requestId.current = newRequestId();
+    }
+  }, [open, displayName]);
 
   const submit = async () => {
     const err = firstError(boardNameSchema.safeParse(name)) ?? firstError(titleSchema.safeParse(title)) ?? firstError(displayNameSchema.safeParse(me));
@@ -26,7 +34,7 @@ export function CreateBoardDialog({ open, onClose }: { open: boolean; onClose: (
     setBusy(true);
     setError(null);
     try {
-      const id = await api.createBoard(name.trim(), title.trim(), me.trim());
+      const id = await api.createBoard(name.trim(), title.trim(), me.trim(), requestId.current);
       setDisplayName(me.trim());
       onClose();
       navigate(`/b/${id}`);

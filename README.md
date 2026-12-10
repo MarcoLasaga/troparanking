@@ -9,7 +9,7 @@ tier board or an iceberg, and share a link so everyone can edit the same board l
 - Real shared persistence in **Supabase Postgres**, live sync through **Supabase Realtime**, images in **Supabase Storage**
 - Owner / Editor / Viewer roles enforced by **Row Level Security**, joined through hashed, revocable invitation links
 - Guests need no sign-up (Supabase anonymous sessions)
-- Presence, activity history, undo/redo, bulk upload, PNG export, duplicate board, light/dark theme
+- Presence, cosmetic activity feed, undo/redo, bulk upload, PNG export, duplicate board, light/dark theme
 
 Stack: React, TypeScript, Vite, Tailwind CSS, dnd-kit, Framer Motion, Lucide, React Router, Zod, Supabase.
 
@@ -58,15 +58,44 @@ RANKED uses these guest sessions so friends can join without creating accounts.
    You should see "Success. No rows returned".
 
 This single file creates tables, constraints, indexes, triggers, the RPC functions, Row Level Security policies,
-the **private `friend-images` storage bucket + storage policies**, and adds the tables to the
-**`supabase_realtime` publication** (that is how Realtime is enabled). It is safe to re-run.
+the **private `friend-images` storage bucket + storage policies**, the **storage cleanup queue**, and adds the
+tables to the **`supabase_realtime` publication** (that is how Realtime is enabled). It is safe to re-run.
 
 Check it worked:
 - **Storage**: a bucket named `friend-images` exists and is **not** public.
 - **Database -> Publications -> supabase_realtime**: `boards`, `board_members`, `tiers`, `friends`, `board_activity` are listed.
+- **Realtime -> Settings**: **Allow public access** is **OFF**. The board channel is private; Realtime Authorization
+  policies are only enforced when public Realtime access is disabled. Leaving it on lets anyone who knows a board
+  UUID join the channel even though the tables themselves stay protected.
 
 `setup.sql` is generated from the files in `supabase/migrations/` (run `npm run setup:sql` after editing them).
 If you use the Supabase CLI you can instead run `supabase link` and `supabase db push`.
+
+### 7b. Deploy the storage cleanup worker
+
+Image files are not deleted from the browser. Removed or replaced paths are queued in
+`storage_cleanup_queue`; a scheduled Edge Function removes them with the service role.
+
+```powershell
+npx supabase link --project-ref YOUR-PROJECT-REF
+npx supabase functions deploy cleanup-storage --no-verify-jwt
+npx supabase secrets set CLEANUP_SECRET="YOUR-RANDOM-SECRET"
+```
+
+Then schedule `POST https://YOUR-PROJECT-REF.supabase.co/functions/v1/cleanup-storage` every minute
+with the header `x-cleanup-secret: YOUR-RANDOM-SECRET`. Use **Dashboard -> Cron** or the SQL template in
+`supabase/functions/cleanup-storage/cron.sql.example`. See
+`supabase/functions/cleanup-storage/README.md` for details.
+
+After the first deploy, run one reconciliation pass to find files orphaned before the queue existed:
+
+```powershell
+curl.exe -X POST -H "x-cleanup-secret: YOUR-RANDOM-SECRET" "https://YOUR-PROJECT-REF.supabase.co/functions/v1/cleanup-storage?reconcile=1"
+```
+
+Repeat until the response says `"reconciled": 0`. The cron template also schedules this once a day.
+
+If you skip this step the app still works, but deleted image files remain in the private bucket.
 
 ### 8. Configure environment variables
 In the VS Code terminal (Command Prompt syntax; in PowerShell use `Copy-Item .env.example .env`):
@@ -101,14 +130,18 @@ npm run preview
 The production site is generated in `dist/`.
 
 ### 11. Deploy
+See `docs/DEPLOYMENT.md` for the full checklist (host settings, Auth URLs, post-deploy verification, rollback).
+
 **Vercel** (simplest): push the project to GitHub -> https://vercel.com -> **Add New -> Project** -> import the repo ->
 add the two environment variables (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`) -> **Deploy**. `vercel.json` already
-rewrites all routes to `index.html`, which invitation links (`/join/...`) and board links (`/b/...`) need.
+rewrites all routes to `index.html`, which invitation links (`/join/...`) and board links (`/b/...`) need, and sends
+`Referrer-Policy: no-referrer`.
 
-**Netlify**: build command `npm run build`, publish directory `dist`, add the same two variables. `public/_redirects` handles routing.
+**Netlify**: build command `npm run build`, publish directory `dist`, add the same two variables. `public/_headers`
+sends `Referrer-Policy: no-referrer`; add an SPA redirect (`/* /index.html 200`) if needed.
 
-After deploying, in Supabase **Authentication -> URL Configuration** set **Site URL** to your deployed URL
-(only needed for the optional "link an email to my guest account" feature).
+After deploying, in Supabase **Authentication -> URL Configuration** set **Site URL** to your deployed URL and add
+`<deployed-url>/boards` as an additional redirect URL for magic links.
 
 ---
 
@@ -117,23 +150,44 @@ After deploying, in Supabase **Authentication -> URL Configuration** set **Site 
 | Piece | What it does |
 |---|---|
 | `boards`, `tiers`, `friends` | The shared ranking. `friends.tier_id = NULL` means Not ranked. Positions are fractional indexes, so two people moving different cards never overwrite each other. |
-| `board_members` | Who may do what (owner / editor / viewer). Written only by SQL functions. |
-| `board_invitations` | Only a SHA-256 **hash** of each token is stored. Links expire and can be revoked (optionally removing everyone who joined through them). |
-| `board_activity` | Written by database triggers, so history cannot be forged from the browser. |
+| `board_members` | Who may do what (owner / editor / viewer). Written only by SQL functions. Exactly one owner membership exists per board and must match `boards.owner_id`. |
+| `board_invitations` | Only a SHA-256 **hash** of each token is stored. Links last 72 hours by default (per-link override), can be capped at 1–100 joins, and can be revoked (optionally removing everyone who joined through them). |
+| `board_activity` | A cosmetic feed of recent changes, not an audit log. Genuinely server-verified friend/tier/member events are distinct; randomize, clear, restore and tier-reorder summaries are all one generic `layout_applied` action. |
+| `storage_cleanup_queue` | Removed/replaced image paths. A scheduled `cleanup-storage` Edge Function deletes them with the service role. A reconcile mode finds files orphaned before the queue existed. The browser never deletes files directly. |
 | Storage bucket `friend-images` | Private. Images are shown through short-lived signed URLs, and only members of the board can sign them. |
-| Realtime channel `board:<id>` | Row changes + Presence (the "online" avatars show real connections). |
+| Realtime channel `board:<id>` | Row changes + Presence. The channel is **private**; `realtime.messages` RLS only lets board members read or track presence. |
+
+### Activity feed
+
+The activity panel is for orientation, not audit or moderation. Any editor can trigger a layout summary, and
+the database stores those as the generic `layout_applied` action with a server-derived count; the browser cannot
+choose the action name or metadata. Friend, tier and member events written by triggers/RPCs stay distinct, but
+the feed is not tamper-evident and should not be used to prove who did what. The panel loads the newest 100 rows
+and **Load older activity** pages backwards by the stable `id` cursor. `board_activity.metadata` is a bounded
+object (16 KiB, Task 08), and `prune_board_activity(p_days)` (service-role only, 7–3650 days, default 365) is
+available for retention; see `supabase/snippets/board-activity-retention.sql.example`.
 
 Conflict handling: friend/tier edits carry a `version`; a stale save is rejected and the dialog tells you someone else
 changed it. Moves are last-writer-wins per card. After a reconnect the app refetches the board so nothing missed is lost.
 Failed network writes are retried with backoff, then reverted in the UI and shown as **Not saved**; the "Saved" indicator
-only appears after the database confirmed the write.
+only appears after the database confirmed the write. Mutating actions carry a request id, so a retry replays the first
+result instead of creating a second board/friend/tier/invitation; direct edits re-read the row after a lost response.
+Uploads reuse the same generated path, so a retry does not fail with 409.
 
 ## Security model
 
 - The anon key in the browser can do nothing without a session; every table has RLS enabled and `anon` has no table privileges.
 - Knowing a board UUID grants nothing. Access requires a row in `board_members`, obtained through a valid invitation token.
+- The online avatars use a private Realtime channel (`board:<id>`) and `realtime.messages` RLS, so only members of that
+  board can read or publish presence. Presence is cached per connection: removing a member takes effect when their
+  channel reconnects or their JWT is refreshed, not instantly. Keep access tokens short-lived (Supabase's default is
+  one hour); see `docs/REALTIME_PRESENCE.md`.
+- Invitation links default to 72 hours with a per-link expiry override and an optional 1–100 join cap. A viewer who redeems an editor link is upgraded to editor; a link never demotes an editor or the owner, and an upgrade does not consume a join. Tokens travel only in the `/join/:token` path (never a query string or logs); the app sends `Referrer-Policy: no-referrer` and stores only the token hash.
 - Viewers cannot write (RLS + function checks). Only owners can create/revoke invitations, change roles, remove people, delete the board.
-- No service-role key is used anywhere in this project.
+- Ownership can be transferred in **Settings -> People** to another existing member. The previous owner stays as an editor. A board always has exactly one owner, enforced by a deferred database constraint.
+- Deleting an account that still owns a board is blocked (foreign key `RESTRICT`) until ownership is transferred or the board is deleted.
+- The only service-role usage is inside the `cleanup-storage` Edge Function; it runs server-side and only deletes queued, unreferenced paths.
+- No service-role key is used in the browser.
 - Guest sessions are tied to the browser. If a guest clears site data they lose access to boards they own. In
   **Settings -> Keep access on other devices** a guest can link an email to keep their account.
 
@@ -142,9 +196,27 @@ only appears after the database confirmed the write.
 - **Undo / redo** (Ctrl+Z / Ctrl+Shift+Z) covers card moves, tier edits and reorders, randomize and clear. Deleting a tier clears the history.
 - **Clear rankings** moves everyone back to Not ranked (tiers and pictures stay). It is undoable.
 - **Duplicate board** copies tiers, friends, and picture files into a new board you own.
+- **Transfer ownership** in Settings -> People makes another member the owner; you stay on the board as an editor.
 - **Export PNG** renders the current view (Classic or Iceberg) with the title. Pictures need to be loaded first.
 - Keyboard: focus a card, press **E** to edit or **Space** to pick it up and move it with the arrow keys.
-- Limits: 50 boards per owner, 100 friends per bulk add, 25 active invitation links per board, 5 MB per stored image (uploads are resized to 900 px automatically).
+- Limits: 50 boards per owner, 500 friends and 30 tiers per board, 250 MB of referenced images per board, 60 write operations per minute per user, 100 friends per bulk add, 25 active invitation links per board (each 72-hour default, optional 1–100 join cap), 5 MB per stored image (uploads are resized to 900 px automatically).
+
+### Limits and quotas
+
+The numbers are enforced in the database, not just in the browser:
+
+| Limit | Value | Enforced by |
+|---|---|---|
+| Boards per owner | 50 | `create_board` / `duplicate_board` with an advisory lock |
+| Friends per board | 500 | `add_friends` and a `friends` insert trigger |
+| Tiers per board | 30 | `add_tier` and a `tiers` insert trigger |
+| Referenced image storage per board | 250 MB (262,144,000 bytes) | `add_friends`, image-path triggers, and the client pre-check |
+| Writes per user | 60 per fixed one-minute window | every mutating RPC plus direct-write triggers |
+
+- **Grandfathering:** existing boards above a cap keep every row and can still be edited. Only writes that would add more of the capped resource are blocked. No migration deletes data.
+- **Storage accounting:** the 250 MB cap counts only images referenced by `friends.image_path`; sizes come from `storage.objects`. A static SPA cannot stop the Storage upload itself before it happens. The browser calls `get_board_quota()` first and skips an over-limit batch, and the database rejects the write when the image is attached to a friend. An upload that loses the race is unreferenced, does not count for the board, and is removed by the normal cleanup/reconcile worker. The window is therefore eventual, but a board can never keep more than 250 MB of referenced images.
+- **Rate limit:** 60 write operations per user per fixed minute. Mutating RPCs each consume one operation; direct table writes (friend moves/renames, tier edits, board edits/deletes) go through a row trigger that consumes one operation per statement. A retried request id does not consume a second operation.
+- **Errors:** `board_limit_reached`, `friend_limit_reached`, `tier_limit_reached`, `storage_limit_reached`, and `rate_limited`. The UI maps each to a toast such as “This board already has the maximum of 500 friends. Remove someone before adding more.” or “Too many changes in a minute. Wait a moment and try again.”
 
 ## Project structure
 
@@ -154,8 +226,10 @@ src/hooks/            auth, theme, board state + realtime + signed URLs
 src/lib/              Supabase client, typed API wrappers, images, export, validation
 src/pages/            Landing, Boards, Board, Join, NotFound
 supabase/migrations/  schema, functions, RLS, storage + realtime
+supabase/functions/cleanup-storage/  queued image deletion worker
+supabase/tests/       SQL regression suite (stubbed Supabase, via Docker)
 supabase/setup.sql    all migrations in one paste-able file (generated)
-supabase/seed.sql     optional demo board
+supabase/seed.sql     optional sample board
 docs/                 architecture and test report
 ```
 
@@ -164,6 +238,7 @@ docs/                 architecture and test report
 - **"Anonymous sign-ins are disabled"**: step 6.
 - **"permission denied" / "function ... does not exist"**: the SQL from step 7 has not been run on this project.
 - **Pictures stay grey**: check the `friend-images` bucket exists and the storage policies ran (step 7).
+- **Deleted pictures remain in Storage**: deploy and schedule the `cleanup-storage` worker (step 7b), then check `storage_cleanup_queue` for `last_error`. For files created before the queue existed, run the `?reconcile=1` pass once.
 - **Realtime shows "Reconnecting" forever**: check the five tables are in the `supabase_realtime` publication, and that your network allows WebSockets.
 - **Blank page after deploy on refresh**: the host must rewrite unknown paths to `index.html` (already configured for Vercel and Netlify).
 

@@ -27,7 +27,8 @@ export type BoardAction =
   | { type: 'friendRemoved'; id: string }
   | { type: 'member'; member: Member }
   | { type: 'memberRemoved'; id: string }
-  | { type: 'activity'; item: Activity };
+  | { type: 'activity'; item: Activity }
+  | { type: 'activityPage'; items: Activity[] };
 
 const ts = (iso: string | undefined) => (iso ? Date.parse(iso) : 0);
 const byPosition = (a: Tier, b: Tier) => a.position - b.position || a.created_at.localeCompare(b.created_at);
@@ -94,7 +95,13 @@ export function boardReducer(state: BoardState, a: BoardAction): BoardState {
       return { ...state, members: state.members.filter((m) => m.id !== a.id) };
     case 'activity': {
       if (state.activity.some((x) => x.id === a.item.id)) return state;
-      return { ...state, activity: [a.item, ...state.activity].sort((x, y) => y.id - x.id).slice(0, 200) };
+      return { ...state, activity: [a.item, ...state.activity].sort((x, y) => y.id - x.id) };
+    }
+    case 'activityPage': {
+      const seen = new Set(state.activity.map((x) => x.id));
+      const fresh = a.items.filter((x) => !seen.has(x.id));
+      if (!fresh.length) return state;
+      return { ...state, activity: [...state.activity, ...fresh].sort((x, y) => y.id - x.id) };
     }
     default:
       return state;

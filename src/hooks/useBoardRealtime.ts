@@ -17,7 +17,8 @@ interface LooseChannel {
 interface Options {
   boardId: string;
   userId: string | null;
-  name: string;
+  /** Board membership display_name; presence must match board_members, not the global profile. */
+  presenceName: string;
   enabled: boolean;
   dispatch: Dispatch<BoardAction>;
   pending: MutableRefObject<Map<string, number>>;
@@ -28,13 +29,17 @@ interface Options {
  * One Supabase Realtime channel per board: Postgres changes (tiers, friends, members, activity,
  * board row) plus Presence. INSERT/UPDATE use a board filter; DELETE events cannot be filtered
  * by Realtime, so they are applied by primary key and ignored when unknown locally.
+ *
+ * The channel is private, so presence read/track is authorized by the realtime.messages RLS
+ * policies against the board membership in its topic. Realtime caches that authorization for
+ * the connection; a new JWT or a reconnect re-runs it (see the presence privacy docs).
  */
-export function useBoardRealtime({ boardId, userId, name, enabled, dispatch, pending, onResync }: Options) {
+export function useBoardRealtime({ boardId, userId, presenceName, enabled, dispatch, pending, onResync }: Options) {
   const [connection, setConnection] = useState<ConnectionState>('connecting');
   const [presence, setPresence] = useState<PresenceUser[]>([]);
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
-  const nameRef = useRef(name);
-  nameRef.current = name;
+  const presenceNameRef = useRef(presenceName);
+  presenceNameRef.current = presenceName;
   const resyncRef = useRef(onResync);
   resyncRef.current = onResync;
 
@@ -45,7 +50,21 @@ export function useBoardRealtime({ boardId, userId, name, enabled, dispatch, pen
     let hiddenAt = 0;
     setConnection(navigator.onLine ? 'connecting' : 'offline');
 
-    const channel = supabase.channel(`board:${boardId}`, { config: { presence: { key: userId } } });
+    // Keep Realtime's JWT in step with the auth session. setAuth() with no argument
+    // reads the current token through supabase-js and re-authorizes joined channels;
+    // call it before subscribing, on token rotation, and on reconnect. Passing the
+    // session token from the auth callback avoids reading the auth lock re-entrantly.
+    const refreshAuth = (token?: string | null) => {
+      void supabase.realtime.setAuth(token).catch(() => undefined);
+    };
+    refreshAuth();
+    const { data: authSub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'TOKEN_REFRESHED' || event === 'SIGNED_IN') refreshAuth(session?.access_token);
+    });
+
+    const channel = supabase.channel(`board:${boardId}`, {
+      config: { private: true, presence: { key: userId } },
+    });
     channelRef.current = channel;
     const loose = channel as unknown as LooseChannel;
     const filter = `board_id=eq.${boardId}`;
@@ -95,10 +114,12 @@ export function useBoardRealtime({ boardId, userId, name, enabled, dispatch, pen
       if (disposed) return;
       if (status === 'SUBSCRIBED') {
         setConnection('connected');
-        await channel.track({ userId, name: nameRef.current || 'Guest', color: colorForId(userId) });
+        await channel.track({ userId, name: presenceNameRef.current || 'Guest', color: colorForId(userId) });
         if (wasConnected) resyncRef.current(); // catch anything missed while disconnected
         wasConnected = true;
       } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        // Re-authorize on reconnect with the newest token before the channel rejoins.
+        refreshAuth();
         setConnection(navigator.onLine ? 'reconnecting' : 'offline');
       }
     });
@@ -119,6 +140,7 @@ export function useBoardRealtime({ boardId, userId, name, enabled, dispatch, pen
 
     return () => {
       disposed = true;
+      authSub.subscription.unsubscribe();
       window.removeEventListener('offline', onOffline);
       window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVisibility);
@@ -132,8 +154,8 @@ export function useBoardRealtime({ boardId, userId, name, enabled, dispatch, pen
   useEffect(() => {
     const ch = channelRef.current;
     if (!ch || !userId || ch.state !== 'joined') return;
-    void ch.track({ userId, name: name || 'Guest', color: colorForId(userId) });
-  }, [name, userId]);
+    void ch.track({ userId, name: presenceName || 'Guest', color: colorForId(userId) });
+  }, [presenceName, userId]);
 
   return { connection, presence };
 }

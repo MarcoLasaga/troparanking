@@ -69,7 +69,9 @@ export async function uploadImage(
     xhr.open('POST', `${env.VITE_SUPABASE_URL}/storage/v1/object/${IMAGE_BUCKET}/${path}`);
     xhr.setRequestHeader('Authorization', `Bearer ${token}`);
     xhr.setRequestHeader('apikey', env.VITE_SUPABASE_ANON_KEY);
-    xhr.setRequestHeader('x-upsert', 'false');
+    // The path is unique per file. Reusing it on a retry must overwrite the
+    // first attempt instead of failing with 409 after a lost response.
+    xhr.setRequestHeader('x-upsert', 'true');
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) onProgress?.(e.loaded / e.total);
     };
@@ -91,13 +93,6 @@ export async function uploadImage(
     form.append('', blob);
     xhr.send(form);
   });
-}
-
-export async function removeImages(paths: string[]): Promise<void> {
-  const list = paths.filter(Boolean);
-  if (!list.length) return;
-  const { error } = await supabase.storage.from(IMAGE_BUCKET).remove(list);
-  if (error) throw toAppError(error);
 }
 
 export async function copyImage(from: string, to: string): Promise<void> {

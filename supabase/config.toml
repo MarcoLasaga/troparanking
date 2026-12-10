@@ -26,3 +26,7 @@ enabled = true
 site_url = "http://localhost:5173"
 additional_redirect_urls = ["http://localhost:5173"]
 enable_anonymous_sign_ins = true
+
+[functions.cleanup-storage]
+# The scheduler authenticates with a custom x-cleanup-secret header.
+verify_jwt = false
