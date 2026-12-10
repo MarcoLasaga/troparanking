@@ -96,6 +96,22 @@ After merging, run the queue from the integration branch:
 It runs the desktop specs in one Playwright invocation with `--workers=1`, then the
 mobile spec, holding `/home/lance/.tmp/ranked-e2e.lock` for each run.
 
+## Dispatches
+
+Run: `run_562be4739b53`. All lanes were started from `main` at `489fcd9` with the
+`opencode` worker agent.
+
+| Lane | Dispatch | Worktree |
+|---|---|---|
+| code | `ctx_023122fb6e86` | `code-uploads-quotas` |
+| realtime | `ctx_173fe9db78b9` | `verify-realtime` |
+| storage | `ctx_bc6e3411ce7e` | `verify-storage` |
+| auth | `ctx_095eb6ab1ca9` | `verify-auth` |
+| access | `ctx_9344a4292495` | `verify-access` |
+| concurrency | `ctx_09fd73fb4dd6` | `verify-concurrency` |
+| mobile | `ctx_c6e5bf666a58` | `verify-mobile` |
+| editing | `ctx_156ca2459922` | `verify-editing` |
+
 ## Status vocabulary
 
 `queued` → `running` → `reported` → `merged` → `verified` / `blocked`.
