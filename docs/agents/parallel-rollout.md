@@ -22,7 +22,7 @@ the E2E queue serially.
 
 | Lane | Orca worktree | Branch | Issues | Owns (write) | Status |
 |---|---|---|---|---|---|
-| code | `code-uploads-quotas` | `lane/hardening-uploads-quotas` | #15, #11, #21 | `src/hooks/BoardContext.tsx`, `src/components/board/AddFriendsDialog.tsx`, `src/lib/api.ts`, `src/lib/errors.ts`, `src/lib/images.ts`, `supabase/migrations/20261210000014_*`, `supabase/setup.sql`, `supabase/tests/storage_cleanup.sql`, `supabase/tests/quotas.sql`, `e2e/bulk-add.spec.ts` | reported (`57e75b2`); D1/D2 follow-up running |
+| code | `code-uploads-quotas` | `lane/hardening-uploads-quotas` | #15, #11, #21 | `src/hooks/BoardContext.tsx`, `src/components/board/AddFriendsDialog.tsx`, `src/lib/api.ts`, `src/lib/errors.ts`, `src/lib/images.ts`, `supabase/migrations/20261210000014_*`, `20261210000015_*`, `supabase/setup.sql`, `supabase/tests/storage_cleanup.sql`, `supabase/tests/quotas.sql`, `e2e/bulk-add.spec.ts` | reported (`9eb1914`); D1/D2 fixed |
 | realtime | `verify-realtime` | `verify/realtime-presence` | #4 | `src/hooks/useBoardRealtime.ts`, `e2e/collaboration.spec.ts` | reported (`0acdef4`) |
 | storage | `verify-storage` | `verify/storage-images` | #5 | `src/lib/images.ts`, `src/lib/exportPng.ts`, `src/lib/duplicate.ts`, `src/components/board/FriendImage.tsx`, `e2e/images.spec.ts` | running (branch includes code `57e75b2`) |
 | auth | `verify-auth` | `verify/anonymous-auth` | #6 | `src/hooks/useAuth.tsx`, `src/pages/SignInPage.tsx`, `e2e/auth.spec.ts` | queued (wave 2) |
@@ -80,24 +80,22 @@ verify and close the gap; they do not re-implement.
    code lane. They only add spec files and reports, so order is otherwise free.
 3. Docs pass (#16) on one branch, using the lane reports.
 4. Release gate #12 (blocked by #4–#7).
-5. Hosted rollout #14 (after #21 verified). The code lane added migration 14
-   (`storage_delete_policy`) and may add 15 for D1, so #14 must apply 06–14/15, not just
-   06–13. Then turn off Realtime public access for #18.
+5. Hosted rollout #14 (after #21 verified). The code lane added migrations 14
+   (`storage_delete_policy`) and 15 (`reorder_tiers_noop`), so #14 must apply 06–15, not
+   just 06–13. Then turn off Realtime public access for #18.
 6. #10 deployed verification.
 7. Close #17, then #1.
 
 ## Open defects
 
-- **D1 — no-op `reorder_tiers` logs `layout_applied` (#20, found by the editing lane).**
-  Migration 12/13 updates and logs unconditionally, so calling the RPC with the current
-  order writes one activity row. The editor UI never sends that call today. Fix in the
-  migration owner with `if v_current is distinct from p_order then ... end if;`, then
-  remove the `test.fixme` in `e2e/board-editing.spec.ts` and re-run it.
-- **D2 — save indicator stays `Not saved` after a successful reconnect/resync (#4, found
-  by the realtime lane).** `BoardContext` only updates `save` inside `track()`; `load()`
-  does not reset it. Data is correct, but the label is stale until the next write. Owner:
-  code lane (`src/hooks/BoardContext.tsx`). Repro is in `docs/agents/reports/realtime.md`
-  on `verify/realtime-presence`.
+- **D1 — fixed in `20261210000015_reorder_tiers_noop.sql`.** A same-order `reorder_tiers`
+  now skips the position rewrite and activity log but still completes the mutation, so a
+  same-request-id retry replays cleanly. After merging, remove the `test.fixme` in
+  `e2e/board-editing.spec.ts` and re-run it.
+- **D2 — fixed in `9eb1914`.** Resync/online/visibility now clear a transient save error
+  only when no write is in flight or failed during the fetch, and never mask a
+  server-rejected write. `e2e/bulk-add.spec.ts` covers offline → `Not saved` → reconnect →
+  `Saved`.
 
 ## Serial E2E queue
 
