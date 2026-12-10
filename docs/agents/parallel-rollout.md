@@ -25,10 +25,10 @@ the E2E queue serially.
 | code | `code-uploads-quotas` | `lane/hardening-uploads-quotas` | #15, #11, #21 | `src/hooks/BoardContext.tsx`, `src/components/board/AddFriendsDialog.tsx`, `src/lib/api.ts`, `src/lib/errors.ts`, `src/lib/images.ts`, `supabase/migrations/20261210000014_*`, `20261210000015_*`, `supabase/setup.sql`, `supabase/tests/storage_cleanup.sql`, `supabase/tests/quotas.sql`, `e2e/bulk-add.spec.ts` | verified (`90aef78`; queue 33/33) |
 | realtime | `verify-realtime` | `verify/realtime-presence` | #4 | `src/hooks/useBoardRealtime.ts`, `e2e/collaboration.spec.ts` | verified (`a028417`; queue 33/33) |
 | storage | `verify-storage` | `verify/storage-images` | #5 | `src/lib/images.ts`, `src/lib/exportPng.ts`, `src/lib/duplicate.ts`, `src/components/board/FriendImage.tsx`, `e2e/images.spec.ts` | running (branch includes code `57e75b2`) |
-| auth | `verify-auth` | `verify/anonymous-auth` | #6 | `src/hooks/useAuth.tsx`, `src/pages/SignInPage.tsx`, `e2e/auth.spec.ts` | reported (`42eb85a`) |
+| auth | `verify-auth` | `verify/anonymous-auth` | #6 | `src/hooks/useAuth.tsx`, `src/pages/SignInPage.tsx`, `e2e/auth.spec.ts` | merged (`375db2f`; spec `42eb85a`); awaiting queue |
 | access | `verify-access` | `verify/invitations-access` | #7, #18, #19 | `src/components/board/ShareDialog.tsx`, join/member UI, `e2e/access-control.spec.ts` | verified (`d168c41`; queue 33/33) |
-| concurrency | `verify-concurrency` | `verify/board-concurrency` | #8 | `e2e/concurrency.spec.ts` (implementation already landed) | running |
-| mobile | `verify-mobile` | `verify/mobile-touch` | #9 | `e2e/mobile.spec.ts`, layout/CSS components | queued (wave 2) |
+| concurrency | `verify-concurrency` | `verify/board-concurrency` | #8 | `e2e/concurrency.spec.ts` (implementation already landed) | merged (`dee3223`); D3/D4 fixed (`3ed6437`); awaiting queue |
+| mobile | `verify-mobile` | `verify/mobile-touch` | #9 | `e2e/mobile.spec.ts`, layout/CSS components | running (last lane) |
 | editing | `verify-editing` | `verify/board-editing` | #13, #20 | `e2e/board-editing.spec.ts`, tier/friend dialogs, `src/lib/describeActivity.ts` | verified (`7115ccf`; D1 fixme removed; queue 33/33) |
 
 Implementations for #8, #18, #19, #20 and most of #21 are already committed. Those lanes
@@ -96,6 +96,17 @@ verify and close the gap; they do not re-implement.
   only when no write is in flight or failed during the fetch, and never mask a
   server-rejected write. `e2e/bulk-add.spec.ts` covers offline → `Not saved` → reconnect →
   `Saved`.
+- **D3 — fixed in `3ed6437`.** A tier edit's history entry now records the version its
+  forward write produced, and undo/redo send that expectation. A remote edit in between
+  makes the undo conflict and surface the tier error instead of overwriting the newer
+  label. Regression: `e2e/concurrency.spec.ts › undo after a remote tier edit is rejected`.
+- **D4 — fixed in `3ed6437`.** `undo()`/`redo()` push the entry back onto its stack when the
+  write fails, so a rejected offline undo remains available for retry. Regression:
+  `e2e/concurrency.spec.ts › a failed undo keeps its history entry`.
+- **Concurrency observations (not fixed):** `rawMove`/`rawLayout` still force-restore their
+  pre-write snapshot on failure while Realtime skips pending rows, so a remote move inside
+  that window can be reverted until resync; `updateBoard` still bumps `updated_at` by 1–2 ms
+  as an optimistic-ordering device. Both are follow-ups, not release blockers.
 - **Auth local caveat:** the local stack has `GOTRUE_MAILER_AUTOCONFIRM=true`, so linking a
   new email promotes the guest immediately and sends no confirmation mail. The spec branches
   on that flag. Enable `[auth.email] enable_confirmations = true` in a coordinated stack
