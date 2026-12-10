@@ -583,14 +583,10 @@ test.describe('board editing', () => {
     }
   });
 
-  // Known #20 defect (found by this lane, 2026-12-10): reorder_tiers logs a
-  // layout_applied even when p_order is identical to the current order
-  // (20261210000013_quotas.sql, the log call is unconditional). The editor UI
-  // never issues that call because BoardContext.moveTier returns before the RPC
-  // when the target index is out of range, so the user-facing no-op is silent.
-  // Marked fixme so the lane stays green; remove the marker when the server
-  // guards the write with `v_current is distinct from p_order`.
-  test.fixme('a no-op tier reorder logs nothing', async ({ browser }) => {
+  // #20 defect fixed by 20261210000015_reorder_tiers_noop.sql: a reorder whose
+  // target order matches the current order writes no positions and logs no
+  // layout_applied row.
+  test('a no-op tier reorder logs nothing', async ({ browser }) => {
     const fixture = await createFixture(browser, 'noop reorder');
     const { guest, boardId } = fixture;
     const { page } = guest;
