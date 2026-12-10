@@ -25,7 +25,12 @@ export default function BoardsPage() {
 
   return (
     <>
-      <SiteHeader><Button size="sm" variant="primary" icon={<Plus size={14} />} onClick={() => setCreating(true)}>New board</Button></SiteHeader>
+      <SiteHeader>
+        <Button size="sm" variant="primary" icon={<Plus size={14} />} onClick={() => setCreating(true)}>
+          <span aria-hidden="true" className="hidden sm:inline">New board</span>
+          <span className="sr-only">New board</span>
+        </Button>
+      </SiteHeader>
       <main className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
         {!isConfigured ? <SetupNotice /> : (
           <>
