@@ -25,7 +25,7 @@ the E2E queue serially.
 | code | `code-uploads-quotas` | `lane/hardening-uploads-quotas` | #15, #11, #21 | `src/hooks/BoardContext.tsx`, `src/components/board/AddFriendsDialog.tsx`, `src/lib/api.ts`, `src/lib/errors.ts`, `src/lib/images.ts`, `supabase/migrations/20261210000014_*`, `20261210000015_*`, `supabase/setup.sql`, `supabase/tests/storage_cleanup.sql`, `supabase/tests/quotas.sql`, `e2e/bulk-add.spec.ts` | verified (`90aef78`; queue 33/33) |
 | realtime | `verify-realtime` | `verify/realtime-presence` | #4 | `src/hooks/useBoardRealtime.ts`, `e2e/collaboration.spec.ts` | verified (`a028417`; queue 33/33) |
 | storage | `verify-storage` | `verify/storage-images` | #5 | `src/lib/images.ts`, `src/lib/exportPng.ts`, `src/lib/duplicate.ts`, `src/components/board/FriendImage.tsx`, `e2e/images.spec.ts` | running (branch includes code `57e75b2`) |
-| auth | `verify-auth` | `verify/anonymous-auth` | #6 | `src/hooks/useAuth.tsx`, `src/pages/SignInPage.tsx`, `e2e/auth.spec.ts` | running (spec authored, iterating) |
+| auth | `verify-auth` | `verify/anonymous-auth` | #6 | `src/hooks/useAuth.tsx`, `src/pages/SignInPage.tsx`, `e2e/auth.spec.ts` | reported (`42eb85a`) |
 | access | `verify-access` | `verify/invitations-access` | #7, #18, #19 | `src/components/board/ShareDialog.tsx`, join/member UI, `e2e/access-control.spec.ts` | verified (`d168c41`; queue 33/33) |
 | concurrency | `verify-concurrency` | `verify/board-concurrency` | #8 | `e2e/concurrency.spec.ts` (implementation already landed) | running |
 | mobile | `verify-mobile` | `verify/mobile-touch` | #9 | `e2e/mobile.spec.ts`, layout/CSS components | queued (wave 2) |
@@ -96,6 +96,15 @@ verify and close the gap; they do not re-implement.
   only when no write is in flight or failed during the fetch, and never mask a
   server-rejected write. `e2e/bulk-add.spec.ts` covers offline → `Not saved` → reconnect →
   `Saved`.
+- **Auth local caveat:** the local stack has `GOTRUE_MAILER_AUTOCONFIRM=true`, so linking a
+  new email promotes the guest immediately and sends no confirmation mail. The spec branches
+  on that flag. Enable `[auth.email] enable_confirmations = true` in a coordinated stack
+  change to exercise the linking confirmation; magic-link and existing-email sign-in already
+  use real Mailpit mail. The auth lane fixed silent expired-link handling and the phantom
+  “Check your email” state.
+- **Hosted checks still open:** local Vite lacks `Referrer-Policy` (hosted header check
+  remains), Realtime “Allow public access” must be turned off, and owner deletion is only
+  proven through the auth admin API (no self-serve deletion UI).
 
 ## Serial E2E queue
 
