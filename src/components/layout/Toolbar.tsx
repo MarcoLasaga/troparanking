@@ -24,15 +24,20 @@ export interface ToolbarHandlers {
   exporting: boolean;
 }
 
-export function ModeSwitch({ mode, setMode, fill = false }: { mode: ViewMode; setMode: (m: ViewMode) => void; fill?: boolean }) {
+export function ModeSwitch({
+  mode, setMode, fill = false, compact = false,
+}: { mode: ViewMode; setMode: (m: ViewMode) => void; fill?: boolean; compact?: boolean }) {
   const item = (m: ViewMode, label: string, icon: React.ReactNode) => (
     <button
       type="button" role="tab" aria-selected={mode === m} onClick={() => setMode(m)}
-      className={`inline-flex h-8 items-center justify-center gap-1.5 rounded px-3 text-[13px] font-medium transition-colors ${fill ? 'flex-1' : ''} ${
+      className={`inline-flex h-8 items-center justify-center gap-1.5 rounded text-[13px] font-medium transition-colors ${
+        fill ? 'flex-1' : ''
+      } ${compact ? 'w-9 px-0 sm:w-auto sm:px-3' : 'px-3'} ${
         mode === m ? 'bg-surface text-fg shadow-card' : 'text-muted hover:text-fg'
       }`}
     >
-      {icon}{label}
+      {icon}
+      {compact ? <span className="sr-only sm:not-sr-only">{label}</span> : label}
     </button>
   );
   return (
@@ -122,10 +127,14 @@ export function MobileDock(h: ToolbarHandlers) {
       aria-label="Board actions"
       className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-bg/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
     >
-      <div className="flex h-14 items-center gap-1.5 px-3">
-        {canEdit && <Button size="sm" variant="primary" icon={<UserPlus size={15} />} onClick={h.onAddFriend}>Add</Button>}
+      <div className="flex h-14 items-center gap-1 px-2 sm:gap-1.5 sm:px-3">
+        {canEdit && (
+          <Button size="sm" variant="primary" icon={<UserPlus size={15} />} onClick={h.onAddFriend}>
+            <span className="sr-only min-[360px]:not-sr-only">Add</span>
+          </Button>
+        )}
         {canEdit && <IconButton label="Add tier" onClick={h.onAddTier}><Plus size={18} /></IconButton>}
-        <div className="mx-auto"><ModeSwitch mode={h.mode} setMode={h.setMode} /></div>
+        <div className="mx-auto"><ModeSwitch mode={h.mode} setMode={h.setMode} compact /></div>
         {canEdit && <IconButton label="Undo" disabled={!canUndo} onClick={() => void actions.undo()}><Undo2 size={17} /></IconButton>}
         <IconButton label="Activity" active={h.activityOpen} onClick={h.onToggleActivity}><History size={18} /></IconButton>
         <Menu
