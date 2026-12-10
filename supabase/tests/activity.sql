@@ -72,8 +72,9 @@ select public.test_assert(
       and metadata->>'scope' = 'friends') = 1,
   'a retried layout call logs the cosmetic summary once');
 
--- Reordering is also a cosmetic layout summary, and replays once.
-select array_agg(id order by position) as tier_order
+-- Reordering is also a cosmetic layout summary, and replays once. Use the
+-- reversed order so this is a real change: a no-op reorder is covered below.
+select array_agg(id order by position desc) as tier_order
   from public.tiers where board_id = :'board' \gset
 select public.reorder_tiers(:'board', :'tier_order', 'cccccccc-0000-4000-8000-000000000002');
 select public.reorder_tiers(:'board', :'tier_order', 'cccccccc-0000-4000-8000-000000000002');
@@ -83,6 +84,31 @@ select public.test_assert(
     where board_id = :'board' and action = 'layout_applied'
       and metadata->>'scope' = 'tiers') = 1,
   'a retried tier reorder logs one cosmetic summary');
+
+-- A reorder that matches the current order is a no-op: no activity row, and a
+-- retry with the same request id still replays cleanly.
+select count(*) as tier_summary_before
+  from public.board_activity
+ where board_id = :'board' and action = 'layout_applied'
+   and metadata->>'scope' = 'tiers' \gset
+select public.reorder_tiers(
+  :'board', :'tier_order', :'tier_order', 'cccccccc-0000-4000-8000-000000000003');
+select public.test_assert(
+  (select count(*) from public.board_activity
+    where board_id = :'board' and action = 'layout_applied'
+      and metadata->>'scope' = 'tiers') = :'tier_summary_before'::bigint,
+  'a no-op tier reorder logs no cosmetic summary');
+select public.test_assert(
+  (select array_agg(id order by position) from public.tiers where board_id = :'board')
+    = :'tier_order'::uuid[],
+  'a no-op tier reorder leaves the order unchanged');
+select public.reorder_tiers(
+  :'board', :'tier_order', :'tier_order', 'cccccccc-0000-4000-8000-000000000003');
+select public.test_assert(
+  (select count(*) from public.board_activity
+    where board_id = :'board' and action = 'layout_applied'
+      and metadata->>'scope' = 'tiers') = :'tier_summary_before'::bigint,
+  'a retried no-op tier reorder still logs nothing');
 
 select public.test_assert(
   (select count(*) from public.board_activity
