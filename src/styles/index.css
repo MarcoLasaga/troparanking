@@ -1,0 +1,52 @@
+@import '@fontsource-variable/geist';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: 247 247 245;
+  --fg: 23 23 23;
+  --muted: 119 119 119;
+  --line: 230 230 227;
+  --surface: 255 255 255;
+  --sunken: 240 240 237;
+  --accent: 20 120 134;
+  --accent-fg: 255 255 255;
+  --danger: 196 54 62;
+}
+
+.dark {
+  --bg: 17 17 17;
+  --fg: 245 245 245;
+  --muted: 146 146 146;
+  --line: 41 41 41;
+  --surface: 25 25 25;
+  --sunken: 32 32 32;
+  --accent: 88 196 210;
+  --accent-fg: 17 17 17;
+  --danger: 236 111 118;
+}
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    @apply bg-bg font-sans text-fg antialiased;
+    font-feature-settings: 'cv11', 'ss01';
+    overscroll-behavior-y: none;
+  }
+  ::selection { background: rgb(var(--accent) / 0.25); }
+  :focus-visible { outline: 2px solid rgb(var(--accent)); outline-offset: 2px; }
+  button, [role='button'] { -webkit-tap-highlight-color: transparent; }
+}
+
+/* Elements shown only in exported PNGs */
+.export-only { display: none; }
+.exporting .export-only { display: block; }
+/* Mobile rows scroll horizontally; exported images should show everyone */
+.exporting .dropzone { flex-wrap: wrap !important; overflow: visible !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
+  .bubble { display: none; }
+}
