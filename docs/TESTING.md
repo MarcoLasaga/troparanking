@@ -13,7 +13,7 @@ Evidence is grouped by environment so a local result is not mistaken for a hoste
 Environment: Linux sandbox, Node 22+ (CI), PostgreSQL 16 and 17 containers with stubbed
 `auth`/`storage` schemas and roles, local Supabase (GoTrue, PostgREST, Storage, Realtime,
 Mailpit, Edge Runtime), headless Chromium/WebKit (Playwright), and the linked **Ranked**
-Supabase project (currently on schema through migration 05).
+Supabase project (all migrations applied, deployed at https://troparanking.vercel.app).
 
 ## Local SQL (PostgreSQL 16 and 17)
 
@@ -106,19 +106,24 @@ Notes:
   friend cards is fixed: the card stays clickable and opens the read-only dialog, and
   `images.spec.ts` uses a normal click.
 
-## Hosted verification (schema through migration 05)
+## Hosted verification (all migrations, 2026-12-10)
 
-The canonical **Ranked** project (`fdtgvcgrmctivtozorqz`) runs the pre-06 schema. The
-cleanup worker, reconcile cron, D1, and D2 are live; migrations 06–15 are pending #14.
+The canonical **Ranked** project (`fdtgvcgrmctivtozorqz`) has migrations `20260101000001`–`20261210000015`
+applied (`npx supabase migration list --linked`). The read-only post-push check
+`supabase/snippets/issue-14-post-push-check.sql` returned PASS for every item, including the
+`prune-mutation-log` retention job. The app is deployed at https://troparanking.vercel.app and
+the post-deploy checklist in `docs/DEPLOYMENT.md` passed.
 
 | Area | Result |
 |---|---|
-| Hosted deployment | schema through migration 05 applied; cleanup worker and cron deployed; bucket, RLS tables, and Realtime publication present |
+| Hosted deployment | all 19 migrations applied; cleanup worker and cron deployed; bucket, RLS tables, and Realtime publication present |
+| Hosted migration structure (`issue-14-post-push-check.sql`) | migrations 14/15 recorded; browser Storage DELETE policy gone; `service_role` can still delete; `reorder_tiers` no-op branch installed with the rate limit; `prune_mutation_log` exists, is service-role-only, and its daily job is scheduled |
 | Hosted cleanup worker and cron | minute cleanup and daily reconciliation scheduled; real upload → queue → delete and orphan → reconcile → delete both passed; cron requests returned HTTP 200 |
 | Hosted PostgREST API | a real auth user called `create_board`, `add_friends`, `add_tier`, `apply_friend_layout`, `reorder_tiers`, `create_invitation`, and `duplicate_board`; all replays returned the original result |
 | Hosted Realtime privacy | owner subscribed to the private `board:<id>` channel and saw Presence; an authenticated outsider and an unauthenticated client were denied |
 | Hosted storage cleanup | replaced/deleted images and the deleted board prefix were removed by the worker; pending queue drained; test rows cleared afterward |
-| Hosted browser smoke (2026-12-10) | Chromium through local Vite against the hosted API: create board, six tiers, add friends with/without a real image, signed-URL rendering, move in Classic, Iceberg, reload persistence, edits/activity, viewer invitation and upgrade, two-session Presence, live row update, image replacement, mobile 390 px check, remove friend/board; no console/page errors. Used disposable email users because the hosted anonymous flow was not re-run. |
+| Hosted browser smoke (2026-12-10) | Chromium through local Vite against the hosted API: create board, six tiers, add friends with/without a real image, signed-URL rendering, move in Classic, Iceberg, reload persistence, edits/activity, viewer invitation and upgrade, two-session Presence, live row update, image replacement, mobile 390 px check, remove friend/board; no console/page errors |
+| Deployed build (2026-12-10) | https://troparanking.vercel.app: deep links and `Referrer-Policy`, bundle key scan, board defaults, real image upload and refresh, Classic + Iceberg persistence, two-session Realtime and Presence, viewer read-only then editor upgrade, replaced/board-deleted objects removed by the hosted worker, 390 px overflow, no console/page errors; anonymous guests (no disposable email users) |
 
 ## Mocked UI checks (historical)
 
