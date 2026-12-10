@@ -151,7 +151,7 @@ After deploying, in Supabase **Authentication -> URL Configuration** set **Site 
 |---|---|
 | `boards`, `tiers`, `friends` | The shared ranking. `friends.tier_id = NULL` means Not ranked. Positions are fractional indexes, so two people moving different cards do not overwrite each other; automatic respacing locks the container so a move that races it still survives. |
 | `board_members` | Who may do what (owner / editor / viewer). Written only by SQL functions. Exactly one owner membership exists per board and must match `boards.owner_id`. |
-| `board_invitations` | Only a SHA-256 **hash** of each token is stored. Links last 72 hours by default (per-link override), can be capped at 1–100 joins, and can be revoked (optionally removing everyone who joined through them). The idempotency log briefly caches a replay result that includes the raw token for the newly created link; that log is never client-readable and is bounded by `prune_mutation_log`. |
+| `board_invitations` | The invitation row stores only a SHA-256 **hash** of each token. Links last 72 hours by default (per-link override), can be capped at 1–100 joins, and can be revoked (optionally removing everyone who joined through them). The idempotency log briefly caches a replay result that includes the raw token for the newly created link; that log is never client-readable and is bounded by `prune_mutation_log`. |
 | `board_activity` | A cosmetic feed of recent changes, not an audit log. Genuinely server-verified friend/tier/member events are distinct; randomize, clear, restore and tier-reorder summaries are all one generic `layout_applied` action. |
 | `storage_cleanup_queue` | Removed/replaced image paths. A scheduled `cleanup-storage` Edge Function deletes them with the service role. A reconcile mode finds files orphaned before the queue existed. The browser never deletes files directly. Deletion is **eventual**: objects remain in the private bucket until the worker runs, so deploy and schedule it (step 7b). |
 | Storage bucket `friend-images` | Private. Images are shown through short-lived signed URLs, and only members of the board can sign them. |
@@ -203,7 +203,9 @@ Uploads reuse the same generated path, so a retry does not fail with 409.
 
 ### Limits and quotas
 
-The numbers are enforced in the database, not just in the browser:
+The numbers are enforced in the database, not just in the browser. They are verified locally;
+the canonical hosted project needs migrations 06–15 applied (#14) before the enforcement is
+active there.
 
 | Limit | Value | Enforced by |
 |---|---|---|
