@@ -963,7 +963,11 @@ begin
     raise exception 'invalid_payload' using errcode = 'P0001';
   end if;
 
-  perform public.enforce_write_rate_limit();
+  -- Cleanup is deliberately not rate-limited. The path that failed was already
+  -- uploaded, and the row write that failed may itself be the 61st write in the
+  -- minute; charging cleanup again would leave the object orphaned. The helper
+  -- only accepts paths under a board the caller can edit, and the worker still
+  -- checks references before deleting.
 
   foreach v_path in array p_paths loop
     if v_path is null

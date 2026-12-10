@@ -539,4 +539,107 @@ select public.test_assert(
   has_function_privilege('authenticated', 'public.request_storage_cleanup(uuid,text[])', 'execute'),
   'authenticated can request cleanup');
 
+-- ------------------------------------- browser deletes vs the service worker
+-- The editor DELETE policy is gone. The Storage API deletes rows from
+-- storage.objects as the authenticated role, so no policy means no browser
+-- delete, even for a board editor. The service role bypasses RLS and keeps its
+-- direct delete grant for the cleanup worker.
+select public.test_assert(
+  not exists (
+    select 1 from pg_policies
+     where schemaname = 'storage' and tablename = 'objects'
+       and policyname = 'ranked_images_delete'
+  ),
+  'the legacy editor storage delete policy is gone');
+
+-- The reconcile board still exists; give the editor a membership there so the
+-- browser-delete and failed-upload paths are exercised with an editor JWT.
+insert into public.board_members (board_id, user_id, role, display_name)
+values (:'recon_board', '00000000-0000-0000-0000-000000000002', 'editor', 'Editor')
+on conflict (board_id, user_id) do update
+  set role = excluded.role, display_name = excluded.display_name;
+
+insert into storage.objects (bucket_id, name)
+values ('friend-images', :'recon_board' || '/direct-delete.jpg')
+on conflict do nothing;
+
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
+with d as (
+  delete from storage.objects
+   where bucket_id = 'friend-images'
+     and name = :'recon_board' || '/direct-delete.jpg'
+  returning id
+)
+select count(*) as denied_delete_rows from d \gset
+reset role;
+select public.test_assert(
+  :'denied_delete_rows' = '0',
+  'an editor cannot delete a live Storage object directly');
+select public.test_assert(
+  exists (
+    select 1 from storage.objects
+     where bucket_id = 'friend-images'
+       and name = :'recon_board' || '/direct-delete.jpg'
+  ),
+  'the denied editor delete leaves the object in place');
+
+-- Model the per-file upload failure path: the object write happened, then the
+-- browser failed and calls request_storage_cleanup (never Storage DELETE).
+insert into storage.objects (bucket_id, name)
+values ('friend-images', :'recon_board' || '/upload-failed.jpg')
+on conflict do nothing;
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
+select public.request_storage_cleanup(
+  :'recon_board', array[:'recon_board' || '/upload-failed.jpg']);
+reset role;
+select public.test_assert(
+  (select count(*) from public.storage_cleanup_queue
+    where object_path = :'recon_board' || '/upload-failed.jpg'
+      and processed_at is null) = 1,
+  'a failed upload leaves a pending cleanup row');
+select public.test_assert(
+  (select reason from public.storage_cleanup_queue
+    where object_path = :'recon_board' || '/upload-failed.jpg'
+      and processed_at is null) = 'client_requested',
+  'a failed upload is queued as a client request');
+select public.test_assert(
+  exists (
+    select 1 from storage.objects
+     where bucket_id = 'friend-images'
+       and name = :'recon_board' || '/upload-failed.jpg'
+  ),
+  'the failed upload object vanishes only through the worker');
+
+-- The service-role worker still claims the row and deletes the unreferenced
+-- object (the Edge Function does the same storage remove with its key).
+set role service_role;
+select id as worker_queue_id
+  from public.claim_storage_cleanup(200)
+ where object_path = :'recon_board' || '/upload-failed.jpg' \gset
+with d as (
+  delete from storage.objects
+   where bucket_id = 'friend-images'
+     and name = :'recon_board' || '/upload-failed.jpg'
+  returning id
+)
+select count(*) as worker_deleted_rows from d \gset
+select public.complete_storage_cleanup(:worker_queue_id);
+reset role;
+select public.test_assert(
+  :'worker_deleted_rows' = '1',
+  'the service-role worker deletes an unreferenced queued object');
+select public.test_assert(
+  not exists (
+    select 1 from storage.objects
+     where bucket_id = 'friend-images'
+       and name = :'recon_board' || '/upload-failed.jpg'
+  ),
+  'the worker delete removes the object');
+select public.test_assert(
+  (select processed_at is not null from public.storage_cleanup_queue
+    where id = :worker_queue_id),
+  'the worker records the completed cleanup row');
+
 -- Done: the harness leaves the container disposable.

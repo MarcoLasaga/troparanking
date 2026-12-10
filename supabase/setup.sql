@@ -3759,7 +3759,11 @@ begin
     raise exception 'invalid_payload' using errcode = 'P0001';
   end if;
 
-  perform public.enforce_write_rate_limit();
+  -- Cleanup is deliberately not rate-limited. The path that failed was already
+  -- uploaded, and the row write that failed may itself be the 61st write in the
+  -- minute; charging cleanup again would leave the object orphaned. The helper
+  -- only accepts paths under a board the caller can edit, and the worker still
+  -- checks references before deleting.
 
   foreach v_path in array p_paths loop
     if v_path is null
@@ -3812,5 +3816,29 @@ begin
     execute format('revoke all on function public.%s from public, anon', fn);
     execute format('grant execute on function public.%s to authenticated', fn);
   end loop;
+end $$;
+
+
+-- ===== 20261210000014_storage_delete_policy.sql =====
+-- RANKED :: browser roles cannot delete Storage objects
+--
+-- Image removal is asynchronous: a friend/board trigger queues the path in
+-- public.storage_cleanup_queue and the service-role worker re-checks that no
+-- friend references it before deleting the object. The old editor DELETE policy
+-- let a direct Storage/PostgREST call remove a live image without a queue row,
+-- bypassing that reference check.
+--
+-- The worker uses the service role, which bypasses RLS and keeps its direct
+-- Storage delete grant, so dropping only this policy is enough.
+
+drop policy if exists "ranked_images_delete" on storage.objects;
+
+-- Supabase grants storage DML to service_role by default, but restate the
+-- worker's delete privilege so a fresh local/test project cannot drift.
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    execute 'grant delete on storage.objects to service_role';
+  end if;
 end $$;
 

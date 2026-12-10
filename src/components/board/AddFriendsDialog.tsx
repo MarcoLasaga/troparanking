@@ -16,7 +16,7 @@ interface Row {
   status: UploadItemState | null;
 }
 
-const MAX_BATCH = 60;
+const MAX_BATCH = 100;
 
 function nameFromFile(f: File) {
   const base = f.name.replace(/\.[^.]+$/, '').replace(/[_\-.]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -29,25 +29,46 @@ export function AddFriendsDialog({ open, onClose }: { open: boolean; onClose: ()
   const [rows, setRows] = useState<Row[]>([]);
   const [busy, setBusy] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const [limitNotice, setLimitNotice] = useState<string | null>(null);
   const [quickName, setQuickName] = useState('');
   const [quickError, setQuickError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const rowsRef = useRef<Row[]>([]);
+  rowsRef.current = rows;
 
   const previews = useMemo(() => new Map(rows.map((r) => [r.key, URL.createObjectURL(r.file)])), [rows]);
   useEffect(() => () => previews.forEach((u) => URL.revokeObjectURL(u)), [previews]);
-  useEffect(() => { if (!open) { setRows([]); setQuickName(''); setQuickError(null); } }, [open]);
+  useEffect(() => {
+    if (!open) {
+      setRows([]);
+      setLimitNotice(null);
+      setQuickName('');
+      setQuickError(null);
+    }
+  }, [open]);
 
   const addFiles = (list: FileList | File[]) => {
     const incoming = Array.from(list);
-    setRows((cur) => {
-      const room = MAX_BATCH - cur.length;
-      if (incoming.length > room) toast.push(`You can add up to ${MAX_BATCH} pictures at a time.`, 'info');
-      const next = incoming.slice(0, Math.max(0, room)).map<Row>((file) => ({
-        key: `${file.name}-${file.size}-${file.lastModified}-${Math.random().toString(36).slice(2, 7)}`,
-        file, name: nameFromFile(file), problem: validateImage(file), status: null,
-      }));
-      return [...cur, ...next];
-    });
+    const room = Math.max(0, MAX_BATCH - rowsRef.current.length);
+    if (incoming.length > room) {
+      const kept = Math.min(incoming.length, room);
+      const dropped = incoming.length - kept;
+      const droppedText = dropped === 1 ? '1 was not added' : `${dropped} were not added`;
+      const notice = room === 0
+        ? `This list already has ${MAX_BATCH} pictures, the limit for one add. Remove one before adding more.`
+        : `You selected ${incoming.length} pictures. Only the first ${kept} were kept (up to ${MAX_BATCH} per add); ${droppedText}.`;
+      setLimitNotice(notice);
+      toast.push(notice, 'info');
+    } else {
+      setLimitNotice(null);
+    }
+    const next = incoming.slice(0, room).map<Row>((file) => ({
+      key: `${file.name}-${file.size}-${file.lastModified}-${Math.random().toString(36).slice(2, 7)}`,
+      file, name: nameFromFile(file), problem: validateImage(file), status: null,
+    }));
+    const combined = [...rowsRef.current, ...next];
+    rowsRef.current = combined;
+    setRows(combined);
   };
 
   const valid = rows.filter((r) => !r.problem && r.status?.state !== 'done');
@@ -89,7 +110,7 @@ export function AddFriendsDialog({ open, onClose }: { open: boolean; onClose: ()
       open={open}
       onClose={() => { if (!busy) onClose(); }}
       title="Add friends"
-      description="Pick as many pictures as you like. Each one becomes a friend in Not ranked."
+      description={'Pick up to ' + MAX_BATCH + ' pictures at a time. Each one becomes a friend in Not ranked.'}
       size="lg"
       footer={
         <>
@@ -116,8 +137,19 @@ export function AddFriendsDialog({ open, onClose }: { open: boolean; onClose: ()
             onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = ''; }}
           />
           <Button size="sm" disabled={busy} onClick={() => input.current?.click()} data-autofocus>Choose pictures</Button>
-          <p className="text-xs text-muted">JPG, PNG or WEBP up to 15 MB each. Large photos are resized automatically.</p>
+          <p className="text-xs text-muted">
+            Up to {MAX_BATCH} pictures per add. JPG, PNG or WEBP up to 15 MB each. Large photos are resized automatically.
+          </p>
         </div>
+
+        {limitNotice && (
+          <p
+            data-testid="bulk-limit-notice"
+            className="rounded-md border border-line bg-sunken px-3 py-2 text-[12px] leading-snug text-muted"
+          >
+            {limitNotice}
+          </p>
+        )}
 
         {rows.length > 0 && (
           <div>

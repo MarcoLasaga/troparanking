@@ -58,7 +58,8 @@ insert into public.boards (id, name, title, owner_id) values
   ('aaaaaaaa-0000-4000-8000-0000000000f4', 'Quota storage', 'Quota', '00000000-0000-0000-0000-0000000000d1'),
   ('aaaaaaaa-0000-4000-8000-0000000000f5', 'Quota grand storage', 'Quota', '00000000-0000-0000-0000-0000000000d1'),
   ('aaaaaaaa-0000-4000-8000-0000000000f6', 'Quota grand tiers', 'Quota', '00000000-0000-0000-0000-0000000000d1'),
-  ('aaaaaaaa-0000-4000-8000-0000000000f7', 'Quota direct writes', 'Quota', '00000000-0000-0000-0000-0000000000d2')
+  ('aaaaaaaa-0000-4000-8000-0000000000f7', 'Quota direct writes', 'Quota', '00000000-0000-0000-0000-0000000000d2'),
+  ('aaaaaaaa-0000-4000-8000-0000000000f8', 'Quota batch', 'Quota', '00000000-0000-0000-0000-0000000000d1')
 on conflict (id) do nothing;
 
 insert into public.board_members (board_id, user_id, role, display_name)
@@ -71,7 +72,8 @@ select b.id, b.owner_id, 'owner', 'Quota Owner'
    'aaaaaaaa-0000-4000-8000-0000000000f4',
    'aaaaaaaa-0000-4000-8000-0000000000f5',
    'aaaaaaaa-0000-4000-8000-0000000000f6',
-   'aaaaaaaa-0000-4000-8000-0000000000f7')
+   'aaaaaaaa-0000-4000-8000-0000000000f7',
+   'aaaaaaaa-0000-4000-8000-0000000000f8')
 on conflict (board_id, user_id) do update
   set role = 'owner', display_name = excluded.display_name;
 commit;
@@ -136,6 +138,34 @@ select public.test_assert(
   (select count(*) from public.friends where board_id = 'aaaaaaaa-0000-4000-8000-0000000000f1') = 499,
   'the multi-row direct insert inserted no friends');
 
+-- ------------------------------------------------------- 100-item batch cap
+-- The client raises its cap to 100; the database keeps the same limit.
+delete from public.write_rate_limits where user_id = '00000000-0000-0000-0000-0000000000d1';
+select public.add_friends(
+  'aaaaaaaa-0000-4000-8000-0000000000f8',
+  (select jsonb_agg(jsonb_build_object('name', 'Batch ' || g, 'image_path', null, 'position', g))
+     from generate_series(1, 100) g),
+  null);
+select public.test_assert(
+  (select count(*) from public.friends where board_id = 'aaaaaaaa-0000-4000-8000-0000000000f8') = 100,
+  'add_friends accepts exactly 100 items');
+select public.test_assert(
+  (select writes from public.write_rate_limits
+    where user_id = '00000000-0000-0000-0000-0000000000d1'
+      and window_start = date_trunc('minute', now())) = 1,
+  'a 100-friend bulk add consumes one write slot');
+select public.test_raises_like(
+  $sql$select public.add_friends(
+    'aaaaaaaa-0000-4000-8000-0000000000f8',
+    (select jsonb_agg(jsonb_build_object('name', 'Over ' || g, 'image_path', null, 'position', g))
+       from generate_series(1, 101) g),
+    null)$sql$,
+  '%invalid_payload%',
+  'add_friends rejects a 101-item batch');
+select public.test_assert(
+  (select count(*) from public.friends where board_id = 'aaaaaaaa-0000-4000-8000-0000000000f8') = 100,
+  'the rejected 101-item batch inserted no friends');
+
 -- ------------------------------------------------------------ grandfathered
 alter table public.friends disable trigger friends_quota;
 insert into public.friends (board_id, name, position)
@@ -161,6 +191,18 @@ select public.test_raises_like(
   $sql$select public.duplicate_board('aaaaaaaa-0000-4000-8000-0000000000f3', 'Too big copy')$sql$,
   '%friend_limit_reached%',
   'duplicating a grandfather board above the friend cap is rejected');
+
+-- Deleting from a grandfathered board is allowed and never asks for room.
+delete from public.friends
+ where board_id = 'aaaaaaaa-0000-4000-8000-0000000000f3' and name = 'Legacy 2';
+select public.test_assert(
+  (select count(*) from public.friends where board_id = 'aaaaaaaa-0000-4000-8000-0000000000f3') = 509,
+  'a grandfather friend board can still delete');
+select public.test_raises_like(
+  $sql$insert into public.friends (board_id, name, position)
+       values ('aaaaaaaa-0000-4000-8000-0000000000f3', 'Still over cap', 600)$sql$,
+  '%friend_limit_reached%',
+  'a delete does not reopen writes while the board is still over the friend cap');
 
 -- ---------------------------------------------------------------- tier cap
 select public.add_tier('aaaaaaaa-0000-4000-8000-0000000000f2', 'T30', '', '#8A8A8A', 30, null);
@@ -203,6 +245,16 @@ select public.test_raises_like(
   $sql$select public.duplicate_board('aaaaaaaa-0000-4000-8000-0000000000f6', 'Too many tiers copy')$sql$,
   '%tier_limit_reached%',
   'duplicating a grandfather board above the tier cap is rejected');
+delete from public.tiers
+ where board_id = 'aaaaaaaa-0000-4000-8000-0000000000f6' and name = 'G35';
+select public.test_assert(
+  (select count(*) from public.tiers where board_id = 'aaaaaaaa-0000-4000-8000-0000000000f6') = 34,
+  'a grandfather tier board can still delete');
+select public.test_raises_like(
+  $sql$insert into public.tiers (board_id, name, label, color, position)
+       values ('aaaaaaaa-0000-4000-8000-0000000000f6', 'G36b', '', '#8A8A8A', 36)$sql$,
+  '%tier_limit_reached%',
+  'a delete does not reopen writes while the board is still over the tier cap');
 
 -- ------------------------------------------------------------ storage quota
 insert into storage.objects (bucket_id, name, metadata) values
@@ -272,6 +324,26 @@ select public.test_raises_like(
   '%storage_limit_reached%',
   'duplicating a grandfather board above the storage cap is rejected');
 
+-- A grandfathered over-quota board can still read and delete; deletion frees
+-- the referenced bytes and queues the object for the worker.
+select public.test_assert(
+  (public.get_board_quota('aaaaaaaa-0000-4000-8000-0000000000f5')->>'storage_bytes')::bigint = 314572800,
+  'an over-quota grandfather board remains readable');
+delete from public.friends
+ where board_id = 'aaaaaaaa-0000-4000-8000-0000000000f5' and name = 'Legacy heavy renamed';
+select public.test_assert(
+  (select count(*) from public.friends where board_id = 'aaaaaaaa-0000-4000-8000-0000000000f5') = 0,
+  'an over-quota grandfather board can delete its friend');
+select public.test_assert(
+  (public.get_board_quota('aaaaaaaa-0000-4000-8000-0000000000f5')->>'storage_bytes')::bigint = 0,
+  'deleting the friend frees grandfathered storage usage');
+select public.test_assert(
+  (select count(*) from public.storage_cleanup_queue
+    where object_path = 'aaaaaaaa-0000-4000-8000-0000000000f5/legacy.jpg'
+      and reason = 'friend_deleted'
+      and processed_at is null) = 1,
+  'deleting a grandfathered image queues it for the worker');
+
 -- ------------------------------------------------------------- rate limit
 set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d2';
 delete from public.write_rate_limits where user_id = '00000000-0000-0000-0000-0000000000d2';
@@ -299,6 +371,22 @@ select public.test_assert(
   (select count(*) from public.friends where board_id = 'aaaaaaaa-0000-4000-8000-0000000000f7') = 0,
   'the rate-limited direct insert added no row');
 
+-- The limiter is keyed by user, so another user has an independent window.
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d1';
+delete from public.write_rate_limits where user_id = '00000000-0000-0000-0000-0000000000d1';
+select public.enforce_write_rate_limit();
+select public.test_assert(
+  (select writes from public.write_rate_limits
+    where user_id = '00000000-0000-0000-0000-0000000000d1'
+      and window_start = date_trunc('minute', now())) = 1,
+  'a different user starts with a fresh write bucket');
+select public.test_assert(
+  (select writes from public.write_rate_limits
+    where user_id = '00000000-0000-0000-0000-0000000000d2'
+      and window_start = date_trunc('minute', now())) = 60,
+  'one user’s limit does not consume another user’s slots');
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d2';
+
 -- Move the filled window into the past; the next call starts a new window.
 update public.write_rate_limits
    set window_start = date_trunc('minute', now()) - interval '1 minute'
@@ -320,6 +408,31 @@ select public.test_assert(
       and window_start = date_trunc('minute', now())) = 1,
   'a direct table update consumes one limiter operation');
 delete from public.write_rate_limits where user_id = '00000000-0000-0000-0000-0000000000d2';
+
+-- ------------------------------------------- retried request ids are free
+-- A retry after a lost response replays the first result and must not consume
+-- another slot in the per-user write window.
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000d2';
+delete from public.write_rate_limits where user_id = '00000000-0000-0000-0000-0000000000d2';
+select id as retry_friend from public.add_friends(
+  'aaaaaaaa-0000-4000-8000-0000000000f7',
+  jsonb_build_array(jsonb_build_object('name', 'Retry One', 'image_path', null, 'position', 1)),
+  'dddddddd-0000-4000-8000-0000000000d2') \gset
+select id as retry_friend_again from public.add_friends(
+  'aaaaaaaa-0000-4000-8000-0000000000f7',
+  jsonb_build_array(jsonb_build_object('name', 'Retry One', 'image_path', null, 'position', 1)),
+  'dddddddd-0000-4000-8000-0000000000d2') \gset
+select public.test_assert(
+  :'retry_friend_again' = :'retry_friend',
+  'a retried add_friends returns the original row');
+select public.test_assert(
+  (select count(*) from public.friends where board_id = 'aaaaaaaa-0000-4000-8000-0000000000f7') = 1,
+  'a retried add_friends does not insert duplicates');
+select public.test_assert(
+  (select writes from public.write_rate_limits
+    where user_id = '00000000-0000-0000-0000-0000000000d2'
+      and window_start = date_trunc('minute', now())) = 1,
+  'a retried request id consumes only one write slot');
 
 -- ------------------------------------------------------------- privileges
 select public.test_assert(

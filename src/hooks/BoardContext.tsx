@@ -306,6 +306,10 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
         const { file, index } = job;
         let reserved = false;
         let reservedBytes = 0;
+        // Set once a destination exists. The upload can write the object and
+        // then fail or lose its response, so the path may need cleanup even
+        // though this file never reached the friend batch.
+        let path: string | null = null;
         try {
           if (quota && friendRoom <= 0) {
             if (!friendWarned) {
@@ -331,16 +335,20 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
             reserved = true;
             reservedBytes = img.blob.size;
           }
-          const path = newImagePath(boardId, img.ext);
+          const uploadPath = newImagePath(boardId, img.ext);
+          path = uploadPath;
           onItem(index, { state: 'uploading', progress: 0 });
-          await withRetry(() => uploadImage(path, img.blob, (p) => onItem(index, { state: 'uploading', progress: p })), 2);
-          uploaded.push({ name: names?.[index]?.trim() || friendNameFromFile(file.name), image_path: path });
+          await withRetry(() => uploadImage(uploadPath, img.blob, (p) => onItem(index, { state: 'uploading', progress: p })), 2);
+          uploaded.push({ name: names?.[index]?.trim() || friendNameFromFile(file.name), image_path: uploadPath });
           onItem(index, { state: 'done', progress: 1 });
         } catch (e) {
           if (reserved) {
             friendRoom += 1;
             storageRoom += reservedBytes;
           }
+          // Never delete from the browser. Queue the path when the object may
+          // already exist; the worker re-checks references before deleting.
+          if (path) void api.requestStorageCleanup(boardId, [path]).catch(() => undefined);
           onItem(index, { state: 'error', progress: 0, error: toAppError(e).message });
         }
       }
