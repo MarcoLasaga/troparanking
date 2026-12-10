@@ -23,12 +23,12 @@ the E2E queue serially.
 | Lane | Orca worktree | Branch | Issues | Owns (write) | Status |
 |---|---|---|---|---|---|
 | code | `code-uploads-quotas` | `lane/hardening-uploads-quotas` | #15, #11, #21 | `src/hooks/BoardContext.tsx`, `src/components/board/AddFriendsDialog.tsx`, `src/lib/api.ts`, `src/lib/errors.ts`, `src/lib/images.ts`, `supabase/migrations/20261210000014_*`, `supabase/setup.sql`, `supabase/tests/storage_cleanup.sql`, `supabase/tests/quotas.sql`, `e2e/bulk-add.spec.ts` | running |
-| realtime | `verify-realtime` | `verify/realtime-presence` | #4 | `src/hooks/useBoardRealtime.ts`, `e2e/collaboration.spec.ts` | running |
-| storage | `verify-storage` | `verify/storage-images` | #5 | `src/lib/images.ts`, `src/lib/exportPng.ts`, `src/lib/duplicate.ts`, `src/components/board/FriendImage.tsx`, `e2e/images.spec.ts` | running |
-| auth | `verify-auth` | `verify/anonymous-auth` | #6 | `src/hooks/useAuth.tsx`, `src/pages/SignInPage.tsx`, `e2e/auth.spec.ts` | running |
+| realtime | `verify-realtime` | `verify/realtime-presence` | #4 | `src/hooks/useBoardRealtime.ts`, `e2e/collaboration.spec.ts` | queued (wave 2) |
+| storage | `verify-storage` | `verify/storage-images` | #5 | `src/lib/images.ts`, `src/lib/exportPng.ts`, `src/lib/duplicate.ts`, `src/components/board/FriendImage.tsx`, `e2e/images.spec.ts` | queued (wave 2) |
+| auth | `verify-auth` | `verify/anonymous-auth` | #6 | `src/hooks/useAuth.tsx`, `src/pages/SignInPage.tsx`, `e2e/auth.spec.ts` | queued (wave 2) |
 | access | `verify-access` | `verify/invitations-access` | #7, #18, #19 | `src/components/board/ShareDialog.tsx`, join/member UI, `e2e/access-control.spec.ts` | running |
-| concurrency | `verify-concurrency` | `verify/board-concurrency` | #8 | `e2e/concurrency.spec.ts` (implementation already landed) | running |
-| mobile | `verify-mobile` | `verify/mobile-touch` | #9 | `e2e/mobile.spec.ts`, layout/CSS components | running |
+| concurrency | `verify-concurrency` | `verify/board-concurrency` | #8 | `e2e/concurrency.spec.ts` (implementation already landed) | queued (wave 2) |
+| mobile | `verify-mobile` | `verify/mobile-touch` | #9 | `e2e/mobile.spec.ts`, layout/CSS components | queued (wave 2) |
 | editing | `verify-editing` | `verify/board-editing` | #13, #20 | `e2e/board-editing.spec.ts`, tier/friend dialogs, `src/lib/describeActivity.ts` | running |
 
 Implementations for #8, #18, #19, #20 and most of #21 are already committed. Those lanes
@@ -100,6 +100,12 @@ mobile spec, holding `/home/lance/.tmp/ranked-e2e.lock` for each run.
 
 Run: `run_562be4739b53`. All lanes were started from `main` at `489fcd9` with the
 `opencode` worker agent.
+
+**Concurrency limit: 3 OpenCode workers.** Starting all eight at once saturated the
+OpenCode session SQLite store (`SQLiteError: database is locked`), so five lanes were
+stopped and queued. Keep at most three running; start the next lane when one reports.
+The dispatch IDs for the queued lanes below are from the first attempt and will be
+replaced when they restart.
 
 | Lane | Dispatch | Worktree |
 |---|---|---|
