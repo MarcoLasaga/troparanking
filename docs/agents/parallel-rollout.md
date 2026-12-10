@@ -28,7 +28,7 @@ the E2E queue serially.
 | auth | `verify-auth` | `verify/anonymous-auth` | #6 | `src/hooks/useAuth.tsx`, `src/pages/SignInPage.tsx`, `e2e/auth.spec.ts` | verified (`375db2f`; lane 6/6; queue 51/51) |
 | access | `verify-access` | `verify/invitations-access` | #7, #18, #19 | `src/components/board/ShareDialog.tsx`, join/member UI, `e2e/access-control.spec.ts` | verified (`d168c41`; queue 33/33) |
 | concurrency | `verify-concurrency` | `verify/board-concurrency` | #8 | `e2e/concurrency.spec.ts` (implementation already landed) | verified (`dee3223`; D3/D4 fixed `3ed6437`; queue 51/51) |
-| mobile | `verify-mobile` | `verify/mobile-touch` | #9 | `e2e/mobile.spec.ts`, layout/CSS components | running (last lane) |
+| mobile | `verify-mobile` | `verify/mobile-touch` | #9 | `e2e/mobile.spec.ts`, layout/CSS components | merged (`fd97a5b`; Chromium 5/5; WebKit pending CI `E2E` run) |
 | editing | `verify-editing` | `verify/board-editing` | #13, #20 | `e2e/board-editing.spec.ts`, tier/friend dialogs, `src/lib/describeActivity.ts` | verified (`7115ccf`; D1 fixme removed; queue 33/33) |
 
 Implementations for #8, #18, #19, #20 and most of #21 are already committed. Those lanes
@@ -131,7 +131,8 @@ mobile spec, holding `/home/lance/.tmp/ranked-e2e.lock` for each run. It picks a
 - Run 3, with storage + the release gate: **61 passed / 0 failed (6.8m)**. Specs: smoke (1),
   collaboration (4), images (9), auth (6), access-control (14), concurrency (12),
   board-editing (7), bulk-add (7), first-run (1).
-- Run 4 will add `mobile` on Chromium + WebKit after that lane merges.
+- Run 4 is **CI-only** under the new agent policy: the `E2E` workflow must install WebKit and
+  run `mobile-chromium` + `mobile-webkit` for #9. No further local Playwright runs.
 - **#12 release gate:** `npm run test:e2e:first-run` passed on the integration tree.
   Measured board creation → owner observing the editor's move: **10.6 s** (limit 300 s).
 

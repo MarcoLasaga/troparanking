@@ -4,6 +4,12 @@ Evidence is grouped by environment so a local result is not mistaken for a hoste
 **local SQL**, **local browser E2E**, **hosted**, and **mocked UI**. See
 [docs/E2E.md](./E2E.md) for E2E prerequisites and how to add a spec.
 
+> **Agent policy (2026-12-10):** browser coverage is **CI-only** for agent work. Agents run
+> `npm run typecheck`, `npm run typecheck:e2e`, `npm run build`, and (when schema changes)
+> `npm run test:sql` locally, then use the `E2E` GitHub Actions workflow for Playwright. The
+> local `test:e2e*` commands below remain for manual human debugging and for reproducing a
+> CI failure when genuinely needed.
+
 Environment: Linux sandbox, Node 20+, PostgreSQL 16 and 17 containers with stubbed
 `auth`/`storage` schemas and roles, local Supabase (GoTrue, PostgREST, Storage, Realtime,
 Mailpit, Edge Runtime), headless Chromium/WebKit (Playwright), and the linked **Ranked**
@@ -65,7 +71,7 @@ free `E2E_PORT` because a dev server often owns 5173.
 | `e2e/bulk-add.spec.ts` | 7 | 61/100 images, 101 capped with notice, failed batch/per-file cleanup queueing, retried add, reconnect save state (D2) |
 | `e2e/images.spec.ts` | 9 | real JPEG/PNG/WebP uploads + 900 px resize; private bucket; member/stranger/removed-member signed URLs; viewer/editor write boundary; no browser DELETE; `friend_deleted`/`image_replaced`/`board_deleted` queueing (including unseen rows); re-reference cancellation; board cascade; duplicate copy and source deletion; failed-copy destination queued; x-upsert/`add_friends`/`duplicate_board` retries; Classic + Iceberg PNG export with an off-screen picture and no CORS taint |
 | `e2e/first-run.spec.ts` | 1 | **release gate (#12):** new guest owner → board → ten real PNG photos through bulk add → editor invite → second anonymous context joins with a display name → move reaches the owner within 2 s → Classic/Iceberg consistency → reload persists both moves → `Saved` → no console errors. Board creation to observed move: **10.6 s** (limit 300 s) |
-| `e2e/mobile.spec.ts` | pending #9 | touch drag, 320/390 px layout, mobile dock, theme, reduced motion |
+| `e2e/mobile.spec.ts` | 5 per project | touch drag (CDP on Chromium, `document.createTouch` on WebKit) with persistence and tap-vs-drag; 320/390 px overflow across landing, boards, Classic, Iceberg, dialogs, activity, and dock; dock actions; dark/light theme persistence; reduced motion. Mobile Chromium passed 5/5 locally before the CI-only policy; WebKit must be confirmed by the CI `E2E` workflow (see below) |
 
 **Release gate (#12):**
 
@@ -130,8 +136,14 @@ layout, theme toggle, and PNG export.
   applied and checked. Apply 06–15, not just 06–13.
 - Supabase anonymous sign-in and email linking in a **hosted** project. They are verified
   locally with real GoTrue + Mailpit; the hosted smoke still uses disposable email users.
-- Touch drag on **physical** phones. Automated mobile Chromium/WebKit coverage is tracked by
-  #9; a real device remains manual.
+- **WebKit mobile coverage in CI.** `e2e/mobile.spec.ts` is authored for both mobile
+  projects, but the `E2E` workflow must install WebKit and run
+  `--project=mobile-chromium --project=mobile-webkit e2e/mobile.spec.ts`; until that run is
+  green, treat WebKit as pending. Mobile Chromium passed 5/5 locally before the repo moved to
+  CI-only browser coverage.
+- Touch drag on **physical** phones. Emulation is not hardware coverage; press-and-hold
+  ergonomics, overscroll, safe areas, virtual-keyboard resize, and screen-reader drags stay
+  manual.
 - Deployment to Vercel/Netlify (#10); no canonical host or hosting credentials. Use
   `docs/DEPLOYMENT.md`.
 - Hosted-origin CORS during PNG export. It is covered against local Storage by #5; repeat it
