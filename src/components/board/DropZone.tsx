@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, rectSortingStrategy } from '@dnd-kit/sortable';
 import { useBoard } from '@/hooks/BoardContext';
+import { useRemoteDragPreviews } from '@/components/collaboration/useRemoteDragPreviews';
 import { useDndUi } from './BoardDnd';
 
 interface Props {
@@ -17,6 +18,7 @@ export function DropZone({ id, itemIds, className = '', style, hint = 'Drop frie
   const { canEdit } = useBoard();
   const { setNodeRef } = useDroppable({ id, disabled: !canEdit });
   const { activeId, overContainer } = useDndUi();
+  const remote = useRemoteDragPreviews().find((preview) => preview.container === id);
   const highlight = !!activeId && overContainer === id;
 
   return (
@@ -30,6 +32,17 @@ export function DropZone({ id, itemIds, className = '', style, hint = 'Drop frie
         {children}
         {itemIds.length === 0 && canEdit && (
           <span data-export-hide className="pointer-events-none m-auto select-none text-xs opacity-60">{hint}</span>
+        )}
+        {remote && (
+          <span
+            data-testid="remote-drag-target"
+            data-uid={remote.drag.uid}
+            data-container={id}
+            aria-hidden="true"
+            data-export-hide
+            className="pointer-events-none absolute inset-0 z-10 rounded-[inherit] border-2 border-dashed"
+            style={{ borderColor: remote.viewer.color }}
+          />
         )}
       </div>
     </SortableContext>

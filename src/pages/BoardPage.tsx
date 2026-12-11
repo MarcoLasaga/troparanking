@@ -8,6 +8,7 @@ import { Toolbar, MobileDock, type ToolbarHandlers } from '@/components/layout/T
 import { SetupNotice } from '@/components/layout/SetupNotice';
 import { ActivityPanel } from '@/components/collaboration/ActivityPanel';
 import { LiveCursors } from '@/components/collaboration/LiveCursors';
+import { RemoteDragLayer } from '@/components/collaboration/RemoteDragLayer';
 import { ClassicBoard } from '@/components/board/ClassicBoard';
 import { IcebergBoard } from '@/components/board/IcebergBoard';
 import { BoardHeader } from '@/components/board/BoardHeader';
@@ -151,6 +152,7 @@ function BoardView() {
                 <IcebergBoard exportRef={exportRef} onOpenFriend={setOpenFriend} />
               )}
               <LiveCursors surfaceRef={surfaceRef} mode={mode} />
+              <RemoteDragLayer surfaceRef={surfaceRef} />
             </div>
           </div>
         </main>

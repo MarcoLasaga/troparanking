@@ -1,12 +1,12 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   DndContext, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, pointerWithin, rectIntersection, closestCenter,
   useSensor, useSensors,
-  type CollisionDetection, type DragEndEvent, type DragOverEvent, type DragStartEvent,
+  type CollisionDetection, type DragCancelEvent, type DragEndEvent, type DragOverEvent, type DragStartEvent,
 } from '@dnd-kit/core';
 import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { useBoard } from '@/hooks/BoardContext';
-import { containerId, isContainerId, tierIdFromContainer } from '@/types';
+import { containerId, isContainerId, tierIdFromContainer, type DragInput } from '@/types';
 import { FriendCardFace, type CardSize } from './FriendCard';
 import { dragState } from './dragState';
 
@@ -26,9 +26,19 @@ const collision: CollisionDetection = (args) => {
 };
 
 export function BoardDnd({ children, overlaySize = 'md' }: { children: ReactNode; overlaySize?: CardSize }) {
-  const { canEdit, state, actions } = useBoard();
+  const { canEdit, state, actions, sendDrag } = useBoard();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [overContainer, setOverContainer] = useState<string | null>(null);
+  const overFrame = useRef(0);
+  const pendingOver = useRef<DragInput | null>(null);
+
+  const cancelQueuedOver = useCallback(() => {
+    if (overFrame.current) cancelAnimationFrame(overFrame.current);
+    overFrame.current = 0;
+    pendingOver.current = null;
+  }, []);
+
+  useEffect(() => cancelQueuedOver, [cancelQueuedOver]);
 
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
@@ -42,17 +52,56 @@ export function BoardDnd({ children, overlaySize = 'md' }: { children: ReactNode
     return containerId(f ? f.tier_id : null);
   }, [state.friends]);
 
-  const onDragStart = (e: DragStartEvent) => setActiveId(String(e.active.id));
-  const onDragOver = (e: DragOverEvent) => setOverContainer(e.over ? containerOf(String(e.over.id)) : null);
-  const onDragCancel = () => { setActiveId(null); setOverContainer(null); dragState.lastEnd = Date.now(); };
+  /** Keep only the latest target and publish at most once per animation frame. */
+  const queueOver = useCallback((friendId: string, container: string | null) => {
+    pendingOver.current = { phase: 'over', friendId, container: container ?? undefined };
+    if (overFrame.current) return;
+    overFrame.current = requestAnimationFrame(() => {
+      overFrame.current = 0;
+      const message = pendingOver.current;
+      pendingOver.current = null;
+      if (message) sendDrag(message);
+    });
+  }, [sendDrag]);
 
-  const onDragEnd = (e: DragEndEvent) => {
+  const onDragStart = (e: DragStartEvent) => {
+    const friendId = String(e.active.id);
+    setActiveId(friendId);
+    setOverContainer(null);
+    cancelQueuedOver();
+    if (!canEdit) return;
+    const friend = state.friends[friendId];
+    sendDrag({
+      phase: 'start',
+      friendId,
+      container: friend ? containerId(friend.tier_id) : undefined,
+    });
+  };
+
+  const onDragOver = (e: DragOverEvent) => {
+    const container = e.over ? containerOf(String(e.over.id)) : null;
+    setOverContainer(container);
+    if (canEdit) queueOver(String(e.active.id), container);
+  };
+
+  const onDragCancel = (e: DragCancelEvent) => {
+    const friendId = String(e.active.id);
     setActiveId(null);
     setOverContainer(null);
     dragState.lastEnd = Date.now();
+    cancelQueuedOver();
+    if (canEdit) sendDrag({ phase: 'cancel', friendId });
+  };
+
+  const onDragEnd = (e: DragEndEvent) => {
+    const friendId = String(e.active.id);
+    setActiveId(null);
+    setOverContainer(null);
+    dragState.lastEnd = Date.now();
+    cancelQueuedOver();
+    if (canEdit) sendDrag({ phase: 'end', friendId });
     const { active, over } = e;
     if (!over || !canEdit) return;
-    const friendId = String(active.id);
     const overId = String(over.id);
     if (overId === friendId) return;
 
