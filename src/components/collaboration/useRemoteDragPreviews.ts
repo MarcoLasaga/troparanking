@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { useBoard } from '@/hooks/BoardContext';
+import { useEphemeral } from '@/hooks/ephemeralStore';
 import { useAuth } from '@/hooks/useAuth';
 import { UNRANKED_CONTAINER, type Friend, type PresenceUser, type RemoteDrag } from '@/types';
 
@@ -20,7 +21,8 @@ export interface RemoteDragPreview {
  * deleted friends and containers that do not exist locally are dropped.
  */
 export function useRemoteDragPreviews(): RemoteDragPreview[] {
-  const { remoteDrags, presence, state } = useBoard();
+  const { presence, state } = useBoard();
+  const { remoteDrags } = useEphemeral();
   const { user } = useAuth();
 
   return useMemo(() => {

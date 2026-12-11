@@ -1,8 +1,9 @@
 # Live collaboration: cursors and live actions
 
-**Status:** proposal
+**Status:** shipped 2026-12-11 (phases #23–#27); kept as the implementation record
 **Created:** 2026-12-11
 **Depends on:** `docs/REALTIME_PRESENCE.md` (private channel + authorization)
+**Shipped behavior:** `docs/LIVE_COLLABORATION.md`
 
 ## 1. Goal
 
@@ -41,8 +42,9 @@ is written to Postgres.
 | Committed-edit feed | `ActivityPanel.tsx`, `board_activity` table |
 | Two-context Realtime E2E harness | `e2e/collaboration.spec.ts`, `e2e/support/realtime.ts` |
 
-What is missing: broadcast authorization, an ephemeral message layer, a throttled pointer
-sender, the cursor overlay, and remote drag rendering.
+What this plan added: broadcast authorization, an ephemeral message layer, a throttled
+pointer sender, the cursor overlay, remote drag rendering, and a synthetic message-budget
+harness (`scripts/measure-live-collaboration.mjs`).
 
 ## 3. Constraints that shape the design
 
@@ -72,7 +74,7 @@ sender, the cursor overlay, and remote drag rendering.
 | D3 | Cadence | **8 Hz send, 120 ms CSS transition on receive** | Under the 10 events/s cap, still reads as smooth. |
 | D4 | Cursor identity | **`sessionId` per connection, display deduped by `userId`** | Multiple tabs don't stack cursors; consistent with presence. |
 | D5 | Cross-mode | **Hide the cursor, keep presence** | Coordinates are meaningless across classic/iceberg. |
-| D6 | Mobile | **Don't render cursors below `md`** | No pointer, and the layout reflows heavily. |
+| D6 | Mobile | **Don't render cursors below `md`; show a “Name is moving X” chip for remote drags** | No pointer, and card geometry scrolls; a single chip stays useful and cheap. Confirmed in Phase 4. |
 | D7 | Viewers | **May broadcast and receive cursors; may not broadcast drag/edit events** | Watching is a viewer feature; mutating actions stay with `canEdit`. |
 | D8 | Remote drag preview | **Ring + target-container highlight + ghost card at the sender's cursor** | Confirmed 2026-12-11: the ghost makes it obvious *who* is moving *what*; ring alone is easy to miss. |
 
@@ -160,10 +162,10 @@ Suggested sequencing: **M1 = Phase 0–2** (cursors ship), **M2 = Phase 3** (dra
 - Handle `presence sync/leave` to map `uid → { name, color }` and prune cursors.
 - TTL sweep (1 s interval) and `document.hidden` / offline pause (stop sending; on return,
   re-anchor and resume).
-- Add `cursors`/`remoteDrags`/`sendCursor`/`sendDrag` to `BoardCtx` so components don't
-  talk to the channel directly.
-- Optional guard: a single `LIVE_COLLABORATION` constant so the layer can be disabled
-  without ripping out call sites.
+- Add `sendCursor`/`sendDrag` to `BoardCtx` so components don't talk to the channel directly;
+  keep the high-frequency cursor/drag arrays in the overlay store, not the board context.
+- Rollout guard: one check (`src/lib/liveCollaboration.ts`) that drops the listeners/senders
+  when the layer is disabled, without ripping out call sites.
 
 **Acceptance:** with two clients, a `sendCursor` call from one is logged on the other;
 no messages while hidden; no stale entries after presence leave.
@@ -221,20 +223,22 @@ A's cursor within ~300 ms; the ghost follows the cursor and stays inside the boa
 the card lands through the normal realtime path and all three previews clear; cancel clears
 them too.
 
-### Phase 4 — Hardening and polish (≈ 3–4 h)
+### Phase 4 — Hardening and polish (≈ 3–4 h) — shipped
 
-- Prune on board unmount / channel removal; clear all ephemeral state on `resync`.
-- Coalesce state updates: keep cursors in a ref and re-render at most once per frame if
-  React churn shows up; verify with 5–8 peers.
-- Debounce presence-color/name changes; reuse `colorForId` only from presence, never from
-  the payload.
-- Reduce-motion: the global `prefers-reduced-motion` rule in `src/styles/index.css`
-  already zeroes transitions; confirm cursors stay usable (they jump, not glide).
-- Mobile: no overlay; optionally show a brief "Name is moving X" chip.
-- Update `docs/REALTIME_PRESENCE.md` (or add `docs/LIVE_COLLABORATION.md`) with the
-  broadcast policies, payload contracts, cadence, and the manual two-browser checks.
-- Check the `eventsPerSecond` budget: keep 10 and send ≤ 8 Hz; only raise it if measured
-  latency is unacceptable and the message volume is understood.
+- Pruned on board unmount / channel removal; all ephemeral state clears on `resync`,
+  reconnect, presence leave, and expiry.
+- Moved cursor/drag state into an external store (`src/hooks/ephemeralStore.ts`) so only the
+  overlays re-render, at most once per frame; the board no longer re-renders on cursor traffic.
+- Name/color always come from presence (`colorForId`), never from the payload.
+- Reduced motion: the global rule in `src/styles/index.css` zeroes transitions; cursors jump
+  rather than glide and remain usable.
+- Mobile: no cursor send/render and no ghost/ring; a single “Name is moving X” chip is shown.
+- Added both rollout switches: build-time `VITE_LIVE_COLLABORATION=off` and per-browser
+  `localStorage['ranked.live-collaboration'] = 'off'`.
+- Documented the shipped behavior in `docs/LIVE_COLLABORATION.md` and linked it from
+  `docs/REALTIME_PRESENCE.md`.
+- Kept `eventsPerSecond: 10` and the ≈8 Hz sender; recorded the 5-peer message budget and
+  measurement script (`scripts/measure-live-collaboration.mjs`).
 
 ### Phase 5 — Verification (≈ 4–6 h)
 
@@ -271,7 +275,9 @@ the existing presence doc, because broadcast inherits the same authorization cac
 | `supabase/setup.sql` | Regenerated by `npm run setup:sql` |
 | `supabase/tests/presence.sql` or `broadcast.sql` | Broadcast authorization assertions |
 | `src/hooks/useBoardRealtime.ts` | Typed broadcast adapter, cursors/drags state, TTL, prune |
-| `src/hooks/BoardContext.tsx` | Expose `cursors`, `remoteDrags`, `sendCursor`, `sendDrag` |
+| `src/hooks/BoardContext.tsx` | Expose `sendCursor`, `sendDrag`; cursor/drag state stays out of the board render path |
+| `src/hooks/ephemeralStore.ts` | New: external store + `useEphemeral()` for the overlays |
+| `src/lib/liveCollaboration.ts` | New: build-time and localStorage rollout switches |
 | `src/hooks/useCursorBroadcast.ts` | New: pointer capture, anchoring, throttling |
 | `src/components/collaboration/LiveCursors.tsx` | New: cursor overlay |
 | `src/pages/BoardPage.tsx` | Board surface wrapper + mount overlay |
@@ -279,8 +285,9 @@ the existing presence doc, because broadcast inherits the same authorization cac
 | `src/components/board/FriendCard.tsx` | `data-friend-id` anchor |
 | `src/components/board/TierRow.tsx`, `IcebergBoard.tsx` | `data-tier-id` anchors |
 | `src/lib/supabase.ts` | Only if the cadence/budget decision changes |
-| `e2e/collaboration.spec.ts` or `e2e/live-cursors.spec.ts` | Two-context cursor/drag tests |
-| `docs/REALTIME_PRESENCE.md` / new `docs/LIVE_COLLABORATION.md` | Policies, contracts, manual checks |
+| `e2e/collaboration.spec.ts` or `e2e/live-cursors.spec.ts` | Two-context cursor/drag tests (#28) |
+| `scripts/measure-live-collaboration.mjs` | Five-peer, 30-minute local Realtime budget check |
+| `docs/REALTIME_PRESENCE.md` / `docs/LIVE_COLLABORATION.md` | Policies, contracts, cadence, lifecycle, manual checks |
 
 No changes to the mutation/optimistic/undo path. No schema changes beyond Realtime policies.
 
@@ -322,11 +329,10 @@ recommended first milestone; drag previews are confirmed for the second mileston
 2. **Remote drags render a ghost card** at the sender's cursor, alongside the ring and target
    highlight (see D8).
 3. **One cursor per user**, latest tab wins, matching presence (D4).
-
-**Still open:**
-
-1. Is the added realtime message volume acceptable on the current Supabase plan?
-   (Measure a 5-peer, 30-minute session before raising the 10 events/s cap.)
-2. Do we want a **kill switch** (local storage or a build-time flag) for the first rollout?
-3. On phones, should the remote drag show a brief "Name is moving X" chip even though
-   cursors themselves are hidden? (Default: yes, cheap and useful; confirm during polish.)
+4. **Keep the 10 events/s client cap and the ≈8 Hz sender.** The 5-peer, 30-minute synthetic
+   load run (62,477 sends, 249,908/249,908 deliveries, no failed sends) is recorded with
+   `scripts/measure-live-collaboration.mjs` and on #27; re-measure before raising the cap.
+5. **Ship both rollout kill switches:** `VITE_LIVE_COLLABORATION=off` for a deploy-wide
+   disable and the per-browser `ranked.live-collaboration` localStorage key.
+6. **Phones show only the remote-drag chip** (“Name is moving X”); cursors, ring, and ghost
+   stay hidden below `md`.

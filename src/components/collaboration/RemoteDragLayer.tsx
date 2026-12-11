@@ -1,6 +1,8 @@
 import { useEffect, useReducer, type RefObject } from 'react';
 import { FriendCardFace } from '@/components/board/FriendCard';
 import { useBoard } from '@/hooks/BoardContext';
+import { useEphemeral } from '@/hooks/ephemeralStore';
+import { useMedia } from '@/hooks/useMedia';
 import { inkFor } from '@/lib/colors';
 import { clamp, cursorPoint } from './cursorPosition';
 import { useRemoteDragPreviews } from './useRemoteDragPreviews';
@@ -39,15 +41,17 @@ function ghostPoint(px: number, py: number, surfaceWidth: number, surfaceHeight:
  * layer never touches local state, optimistic updates, or undo/redo.
  */
 export function RemoteDragLayer({ surfaceRef }: Props) {
-  const { connection, cursors } = useBoard();
+  const { connection } = useBoard();
+  const { cursors } = useEphemeral();
   const previews = useRemoteDragPreviews();
+  const desktop = useMedia('(min-width: 768px)');
   const [, bumpLayout] = useReducer((n: number) => n + 1, 0);
   const visible = connection === 'connected' && previews.length > 0;
 
   // Cursor anchors and card rects are viewport-relative; scrolling, resizing or
   // responsive reflow all move them. Repaint at most once per frame.
   useEffect(() => {
-    if (!visible || !surfaceRef.current) return;
+    if (!visible || !desktop || !surfaceRef.current) return;
     const surface = surfaceRef.current;
     let frame = 0;
     const bump = () => {
@@ -68,9 +72,33 @@ export function RemoteDragLayer({ surfaceRef }: Props) {
       window.removeEventListener('resize', bump);
       observer.disconnect();
     };
-  }, [visible, surfaceRef]);
+  }, [visible, desktop, surfaceRef]);
 
   if (!visible) return null;
+
+  // Phones have no pointer to follow and the cards scroll horizontally, so the
+  // ghost/ring geometry would be meaningless. Keep a single, cheap status chip.
+  if (!desktop) {
+    const first = previews[0];
+    if (!first) return null;
+    return (
+      <div
+        className="pointer-events-none absolute inset-x-3 top-3 z-40 flex justify-center"
+        aria-hidden="true"
+        data-export-hide
+        data-testid="remote-drag-mobile"
+      >
+        <span
+          data-testid="remote-drag-mobile-chip"
+          data-uid={first.drag.uid}
+          className="max-w-full truncate whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-semibold leading-none shadow-md"
+          style={{ backgroundColor: first.viewer.color, color: inkFor(first.viewer.color) }}
+        >
+          {first.viewer.name} is moving {first.friend.name}
+        </span>
+      </div>
+    );
+  }
 
   const surface = surfaceRef.current;
   const surfaceRect = surface?.getBoundingClientRect();

@@ -1,5 +1,6 @@
 import { useEffect, useReducer, type RefObject } from 'react';
 import { useBoard } from '@/hooks/BoardContext';
+import { useEphemeral } from '@/hooks/ephemeralStore';
 import { useAuth } from '@/hooks/useAuth';
 import { useMedia } from '@/hooks/useMedia';
 import { inkFor } from '@/lib/colors';
@@ -21,7 +22,8 @@ interface Props {
  * second tab, which shares the same user id).
  */
 export function LiveCursors({ surfaceRef, mode }: Props) {
-  const { connection, cursors, presence } = useBoard();
+  const { connection, presence } = useBoard();
+  const { cursors } = useEphemeral();
   const { user } = useAuth();
   const desktop = useMedia('(min-width: 768px)');
   const [, bumpLayout] = useReducer((n: number) => n + 1, 0);

@@ -5,7 +5,9 @@
 2. `useBoardRealtime` subscribes to one channel per board: `postgres_changes` for the five tables plus Presence.
    INSERT/UPDATE use a `board_id` filter. DELETE events cannot be filtered by Realtime and expose only the deleted
    row's primary key; the client removes the matching local row by id and ignores unknown ids. This is accepted:
-   no board content or metadata is delivered for a delete.
+   no board content or metadata is delivered for a delete. The same private channel carries ephemeral cursor/drag
+   broadcast events; they live in `src/hooks/ephemeralStore.ts` so only the overlays repaint, and never touch the
+   reducer or mutation path. See `docs/LIVE_COLLABORATION.md`.
 3. User actions update the reducer **optimistically**, call Supabase, then apply the server row. Server rows only replace local rows when
    `updated_at` is not older, so late echoes of earlier moves cannot revert newer state. Rows with an in-flight write ignore realtime updates.
 4. Failures: network errors are retried with exponential backoff; other errors roll the optimistic change back and show a toast.

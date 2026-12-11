@@ -1,5 +1,7 @@
 import { useEffect, type RefObject } from 'react';
+import { isLiveCollaborationEnabled } from '@/lib/liveCollaboration';
 import { useBoard } from './BoardContext';
+import { useMedia } from './useMedia';
 import type { CursorAnchor, ViewMode } from '@/types';
 
 /** ≈ 8 Hz, under the client's 10 events/s Realtime budget. */
@@ -43,10 +45,12 @@ function anchorAt(x: number, y: number, surface: HTMLElement): { anchor: CursorA
  */
 export function useCursorBroadcast({ surfaceRef, mode }: Options) {
   const { role, sendCursor } = useBoard();
+  // Touch movement is not a cursor: phones neither render nor broadcast pointers.
+  const desktop = useMedia('(min-width: 768px)');
 
   useEffect(() => {
     const surface = surfaceRef.current;
-    if (!surface || !role) return;
+    if (!surface || !role || !desktop || !isLiveCollaborationEnabled()) return;
 
     let frame = 0;
     let timer = 0;
@@ -97,5 +101,5 @@ export function useCursorBroadcast({ surfaceRef, mode }: Options) {
       if (frame) cancelAnimationFrame(frame);
       if (timer) window.clearTimeout(timer);
     };
-  }, [mode, role, sendCursor, surfaceRef]);
+  }, [desktop, mode, role, sendCursor, surfaceRef]);
 }

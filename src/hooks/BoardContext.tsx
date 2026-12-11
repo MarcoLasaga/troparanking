@@ -8,12 +8,12 @@ import { newRequestId } from '@/lib/request';
 import { gapTooSmall, positionBetween, POSITION_STEP } from '@/lib/position';
 import { newImagePath, prepareImage, uploadImage } from '@/lib/images';
 import type {
-  ConnectionState, CursorInput, DragInput, Friend, LayoutMove, PresenceUser, RemoteCursor,
-  RemoteDrag, Role, SaveState, Tier,
+  ConnectionState, CursorInput, DragInput, Friend, LayoutMove, PresenceUser, Role, SaveState, Tier,
 } from '@/types';
 import { useAuth } from './useAuth';
 import { useToast } from '@/components/ui/Toast';
 import { boardReducer, initialBoardState, type BoardState } from './boardReducer';
+import { resetEphemeral } from './ephemeralStore';
 import { useBoardRealtime } from './useBoardRealtime';
 import { useSignedUrls } from './useSignedUrls';
 
@@ -59,8 +59,6 @@ interface BoardCtx {
   connection: ConnectionState;
   save: SaveState;
   presence: PresenceUser[];
-  cursors: RemoteCursor[];
-  remoteDrags: RemoteDrag[];
   sendCursor: (input: CursorInput) => void;
   sendDrag: (input: DragInput) => void;
   canUndo: boolean;
@@ -152,7 +150,7 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
   );
 
   const {
-    connection, presence, cursors, remoteDrags, sendCursor, sendDrag, resetEphemeral,
+    connection, presence, sendCursor, sendDrag,
   } = useBoardRealtime({
     boardId, userId: user?.id ?? null, presenceName: selfMember?.display_name ?? displayName,
     enabled: state.status === 'ready', dispatch, pending, onResync: () => void load(true),
@@ -654,12 +652,12 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
     updateBoard, randomizeUnranked, clearRankings, undo, redo,
     resync: () => { resetEphemeral(); return load(true); },
   }), [placeFriend, addFriends, addFriendByName, updateFriend, replaceFriendImage, removeFriend, addTier, updateTier, removeTier, moveTier,
-    updateBoard, randomizeUnranked, clearRankings, undo, redo, load, resetEphemeral]);
+    updateBoard, randomizeUnranked, clearRankings, undo, redo, load]);
 
   const value: BoardCtx = {
     boardId, state, loading: state.status === 'loading', role, canEdit, isOwner: role === 'owner',
     tiers: state.tiers, friendsByTier, friendCount: Object.keys(state.friends).length,
-    imageUrl, refreshImage: refresh, connection, save, presence, cursors, remoteDrags, sendCursor, sendDrag,
+    imageUrl, refreshImage: refresh, connection, save, presence, sendCursor, sendDrag,
     canUndo: undoStack.current.length > 0, canRedo: redoStack.current.length > 0,
     activityHasMore, activityLoading, loadMoreActivity, actions,
   };

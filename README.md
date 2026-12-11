@@ -188,7 +188,7 @@ Uploads reuse the same generated path, so a retry does not fail with 409.
 ## Security model
 
 - The anon key in the browser can do nothing without a session; every table has RLS enabled and `anon` has no table privileges.
-- Knowing a board UUID grants no rows, no images, and no presence. Access requires a row in `board_members`, obtained through a valid invitation token; the Realtime channel is private and its policies check membership.
+- Knowing a board UUID grants no rows, no images, and no presence. Access requires a row in `board_members`, obtained through a valid invitation token; the Realtime channel is private and its policies check membership. Ephemeral cursor and drag broadcasts are authorized by the same predicate; see `docs/LIVE_COLLABORATION.md`.
 - The online avatars use a private Realtime channel (`board:<id>`) and `realtime.messages` RLS, so only members of that
   board can read or publish presence. Presence is cached per connection: removing a member takes effect when their
   channel reconnects or their JWT is refreshed, not instantly. Keep access tokens short-lived (Supabase's default is

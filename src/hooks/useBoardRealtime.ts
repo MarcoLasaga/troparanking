@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type MutableRefObject } from 'react';
 import { supabase } from '@/lib/supabase';
 import { colorForId } from '@/lib/colors';
+import { isLiveCollaborationEnabled } from '@/lib/liveCollaboration';
 import type {
   Activity, Board, ConnectionState, CursorAnchor, CursorInput, CursorMsg, DragInput, DragMsg,
   Friend, Member, PresenceUser, RemoteCursor, RemoteDrag, Tier,
 } from '@/types';
+import { resetEphemeral, updateEphemeral } from './ephemeralStore';
 import type { BoardAction } from './boardReducer';
 
 interface ChangePayload<T> {
@@ -109,12 +111,6 @@ function newSessionId(): string {
 export function useBoardRealtime({ boardId, userId, presenceName, enabled, dispatch, pending, onResync }: Options) {
   const [connection, setConnection] = useState<ConnectionState>('connecting');
   const [presence, setPresence] = useState<PresenceUser[]>([]);
-  const [cursors, setCursors] = useState<RemoteCursor[]>([]);
-  const [remoteDrags, setRemoteDrags] = useState<RemoteDrag[]>([]);
-  const resetEphemeral = useCallback(() => {
-    setCursors([]);
-    setRemoteDrags([]);
-  }, []);
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
   const presenceUidsRef = useRef<Set<string>>(new Set());
   const sendRef = useRef<{
@@ -130,6 +126,9 @@ export function useBoardRealtime({ boardId, userId, presenceName, enabled, dispa
     if (!enabled || !userId) return;
     let disposed = false;
     let hiddenAt = 0;
+    // Checked once per subscription; toggling either switch requires a reload.
+    const liveEnabled = isLiveCollaborationEnabled();
+    resetEphemeral();
     setConnection(navigator.onLine ? 'connecting' : 'offline');
 
     // Keep Realtime's JWT in step with the auth session. setAuth() with no argument
@@ -223,10 +222,12 @@ export function useBoardRealtime({ boardId, userId, presenceName, enabled, dispa
       for (const msg of queuedDrags.splice(0)) sendDragMsg(msg);
     };
 
-    sendRef.current = {
-      cursor: (input) => pushCursor({ ...input, v: 1, sid, uid: userId, ts: Date.now() }),
-      drag: (input) => pushDrag({ ...input, v: 1, sid, uid: userId }),
-    };
+    sendRef.current = liveEnabled
+      ? {
+        cursor: (input) => pushCursor({ ...input, v: 1, sid, uid: userId, ts: Date.now() }),
+        drag: (input) => pushDrag({ ...input, v: 1, sid, uid: userId }),
+      }
+      : {};
 
     // Presence is the source of identity for cursors and drags. Any user that has left
     // is pruned immediately so a closed tab cannot leave a ghost cursor behind.
@@ -243,71 +244,72 @@ export function useBoardRealtime({ boardId, userId, presenceName, enabled, dispa
       presenceUidsRef.current = uids;
       if (disposed) return;
       setPresence(users.sort((a, b) => a.name.localeCompare(b.name)));
-      setCursors((prev) => {
-        const next = prev.filter((c) => uids.has(c.uid));
-        return next.length === prev.length ? prev : next;
-      });
-      setRemoteDrags((prev) => {
-        const next = prev.filter((d) => uids.has(d.uid));
-        return next.length === prev.length ? prev : next;
+      updateEphemeral((prev) => {
+        const cursors = prev.cursors.filter((c) => uids.has(c.uid));
+        const remoteDrags = prev.remoteDrags.filter((d) => uids.has(d.uid));
+        if (cursors.length === prev.cursors.length && remoteDrags.length === prev.remoteDrags.length) return prev;
+        return { cursors, remoteDrags };
       });
     };
 
     channel.on('presence', { event: 'sync' }, applyPresence);
     channel.on('presence', { event: 'leave' }, applyPresence);
 
-    channel.on<CursorMsg>('broadcast', { event: 'cursor' }, ({ payload }) => {
-      const msg = parseCursor(payload);
-      if (!msg) return;
-      if (Date.now() - msg.ts > CURSOR_TTL_MS) return;
-      // Before the first presence sync we accept the frame; the sync/leave prune removes
-      // any uid that is not actually present, and renderers resolve identity from presence.
-      if (presenceUidsRef.current.size > 0 && !presenceUidsRef.current.has(msg.uid)) return;
-      const next: RemoteCursor = { ...msg, receivedAt: Date.now() };
-      setCursors((prev) => {
-        const index = prev.findIndex((c) => c.uid === msg.uid);
-        if (index < 0) return [...prev, next];
-        if (msg.ts < prev[index].ts) return prev;
-        const copy = prev.slice();
-        copy[index] = next;
-        return copy;
-      });
-    });
-
-    channel.on<DragMsg>('broadcast', { event: 'drag' }, ({ payload }) => {
-      const msg = parseDrag(payload);
-      if (!msg) return;
-      if (presenceUidsRef.current.size > 0 && !presenceUidsRef.current.has(msg.uid)) return;
-      if (msg.phase === 'end' || msg.phase === 'cancel') {
-        setRemoteDrags((prev) => {
-          const next = prev.filter((d) => d.uid !== msg.uid);
-          return next.length === prev.length ? prev : next;
+    if (liveEnabled) {
+      channel.on<CursorMsg>('broadcast', { event: 'cursor' }, ({ payload }) => {
+        if (disposed) return;
+        const msg = parseCursor(payload);
+        if (!msg) return;
+        if (Date.now() - msg.ts > CURSOR_TTL_MS) return;
+        // Before the first presence sync we accept the frame; the sync/leave prune removes
+        // any uid that is not actually present, and renderers resolve identity from presence.
+        if (presenceUidsRef.current.size > 0 && !presenceUidsRef.current.has(msg.uid)) return;
+        const next: RemoteCursor = { ...msg, receivedAt: Date.now() };
+        updateEphemeral((prev) => {
+          const index = prev.cursors.findIndex((c) => c.uid === msg.uid);
+          if (index < 0) return { ...prev, cursors: [...prev.cursors, next] };
+          if (msg.ts < prev.cursors[index].ts) return prev;
+          const cursors = prev.cursors.slice();
+          cursors[index] = next;
+          return { ...prev, cursors };
         });
-        return;
-      }
-      const next: RemoteDrag = { ...msg, receivedAt: Date.now() };
-      setRemoteDrags((prev) => {
-        const index = prev.findIndex((d) => d.uid === msg.uid);
-        if (index < 0) return [...prev, next];
-        const copy = prev.slice();
-        copy[index] = next;
-        return copy;
       });
-    });
 
-    // TTL sweep: cursors expire after 5 s of silence, drags after 10 s. Re-render only
-    // when an entry actually expires.
-    const sweep = window.setInterval(() => {
+      channel.on<DragMsg>('broadcast', { event: 'drag' }, ({ payload }) => {
+        if (disposed) return;
+        const msg = parseDrag(payload);
+        if (!msg) return;
+        if (presenceUidsRef.current.size > 0 && !presenceUidsRef.current.has(msg.uid)) return;
+        if (msg.phase === 'end' || msg.phase === 'cancel') {
+          updateEphemeral((prev) => {
+            const remoteDrags = prev.remoteDrags.filter((d) => d.uid !== msg.uid);
+            return remoteDrags.length === prev.remoteDrags.length ? prev : { ...prev, remoteDrags };
+          });
+          return;
+        }
+        const next: RemoteDrag = { ...msg, receivedAt: Date.now() };
+        updateEphemeral((prev) => {
+          const index = prev.remoteDrags.findIndex((d) => d.uid === msg.uid);
+          if (index < 0) return { ...prev, remoteDrags: [...prev.remoteDrags, next] };
+          const remoteDrags = prev.remoteDrags.slice();
+          remoteDrags[index] = next;
+          return { ...prev, remoteDrags };
+        });
+      });
+    }
+
+    // TTL sweep: cursors expire after 5 s of silence, drags after 10 s. Notify the
+    // overlay store only when an entry actually expires. Disabled with the layer.
+    const sweep = liveEnabled ? window.setInterval(() => {
+      if (disposed) return;
       const now = Date.now();
-      setCursors((prev) => {
-        const next = prev.filter((c) => now - c.receivedAt < CURSOR_TTL_MS);
-        return next.length === prev.length ? prev : next;
+      updateEphemeral((prev) => {
+        const cursors = prev.cursors.filter((c) => now - c.receivedAt < CURSOR_TTL_MS);
+        const remoteDrags = prev.remoteDrags.filter((d) => now - d.receivedAt < DRAG_TTL_MS);
+        if (cursors.length === prev.cursors.length && remoteDrags.length === prev.remoteDrags.length) return prev;
+        return { cursors, remoteDrags };
       });
-      setRemoteDrags((prev) => {
-        const next = prev.filter((d) => now - d.receivedAt < DRAG_TTL_MS);
-        return next.length === prev.length ? prev : next;
-      });
-    }, SWEEP_MS);
+    }, SWEEP_MS) : 0;
 
     channel.subscribe(async (status) => {
       if (disposed) return;
@@ -373,7 +375,7 @@ export function useBoardRealtime({ boardId, userId, presenceName, enabled, dispa
       setPresence([]);
       resetEphemeral();
     };
-  }, [boardId, userId, enabled, dispatch, pending, resetEphemeral]);
+  }, [boardId, userId, enabled, dispatch, pending]);
 
   // keep the name shown to other viewers current
   useEffect(() => {
@@ -389,5 +391,5 @@ export function useBoardRealtime({ boardId, userId, presenceName, enabled, dispa
     sendRef.current.drag?.(input);
   }, []);
 
-  return { connection, presence, cursors, remoteDrags, sendCursor, sendDrag, resetEphemeral };
+  return { connection, presence, sendCursor, sendDrag };
 }

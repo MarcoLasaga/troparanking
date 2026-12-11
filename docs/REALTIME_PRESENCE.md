@@ -51,7 +51,9 @@ by `npm run test:sql`.
 
 Live cursors and remote drag previews use the same private channel. Migration
 `supabase/migrations/20261211000001_broadcast_policies.sql` adds read and write policies for
-`extension = 'broadcast'`, with the same membership predicate as presence:
+`extension = 'broadcast'`, with the same membership predicate as presence. The client-side
+payload contracts, cadence, TTL, lifecycle, kill switches, mobile/reduced-motion behavior, and
+manual two-browser checks are documented in `docs/LIVE_COLLABORATION.md`.
 
 ```sql
 create policy "ranked_broadcast_read"
