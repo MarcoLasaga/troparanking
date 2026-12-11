@@ -61,6 +61,7 @@ export const FriendCard = memo(function FriendCard({ friend, size = 'md', ink, o
     <motion.div layout="position" transition={{ duration: 0.2, ease: 'easeOut' }} className="shrink-0">
       <div
         ref={setNodeRef}
+        data-friend-id={friend.id}
         style={{ transform: CSS.Translate.toString(transform), transition }}
         {...attributes}
         {...listeners}

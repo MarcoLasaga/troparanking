@@ -18,6 +18,7 @@ export function TierRow({ tier, onEdit, onOpenFriend }: Props) {
 
   return (
     <section
+      data-tier-id={tier.id}
       aria-label={`${tier.name} tier ${tier.label}`}
       className="flex flex-col overflow-hidden rounded-lg border border-line bg-surface md:min-h-[120px] md:flex-row"
     >

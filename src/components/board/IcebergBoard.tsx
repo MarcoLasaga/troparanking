@@ -232,6 +232,7 @@ function Layer({
 
   return (
     <section
+      data-tier-id={tier.id}
       aria-label={`${tier.name} layer ${tier.label}`}
       className="relative overflow-hidden"
       style={{ background: `linear-gradient(to bottom, ${bgTop}, ${bgBottom})` }}

@@ -3,9 +3,11 @@ import { Link, useParams } from 'react-router-dom';
 import { LockKeyhole } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { BoardProvider, useBoard } from '@/hooks/BoardContext';
+import { useCursorBroadcast } from '@/hooks/useCursorBroadcast';
 import { Toolbar, MobileDock, type ToolbarHandlers } from '@/components/layout/Toolbar';
 import { SetupNotice } from '@/components/layout/SetupNotice';
 import { ActivityPanel } from '@/components/collaboration/ActivityPanel';
+import { LiveCursors } from '@/components/collaboration/LiveCursors';
 import { ClassicBoard } from '@/components/board/ClassicBoard';
 import { IcebergBoard } from '@/components/board/IcebergBoard';
 import { BoardHeader } from '@/components/board/BoardHeader';
@@ -67,6 +69,8 @@ function BoardView() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const exportRef = useRef<HTMLDivElement>(null);
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  useCursorBroadcast({ surfaceRef, mode });
 
   const setMode = useCallback((m: ViewMode) => {
     setModeState(m);
@@ -135,16 +139,19 @@ function BoardView() {
                 You are viewing this board. Only editors can make changes.
               </p>
             )}
-            {mode === 'classic' ? (
-              <ClassicBoard
-                exportRef={exportRef}
-                onEditTier={(id) => setTierDialog({ open: true, tierId: id })}
-                onAddTier={() => setTierDialog({ open: true })}
-                onOpenFriend={setOpenFriend}
-              />
-            ) : (
-              <IcebergBoard exportRef={exportRef} onOpenFriend={setOpenFriend} />
-            )}
+            <div ref={surfaceRef} className="relative">
+              {mode === 'classic' ? (
+                <ClassicBoard
+                  exportRef={exportRef}
+                  onEditTier={(id) => setTierDialog({ open: true, tierId: id })}
+                  onAddTier={() => setTierDialog({ open: true })}
+                  onOpenFriend={setOpenFriend}
+                />
+              ) : (
+                <IcebergBoard exportRef={exportRef} onOpenFriend={setOpenFriend} />
+              )}
+              <LiveCursors surfaceRef={surfaceRef} mode={mode} />
+            </div>
           </div>
         </main>
         <ActivityPanel open={activityOpen} onClose={() => setActivityOpen(false)} />
