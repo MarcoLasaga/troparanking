@@ -8,7 +8,8 @@ import { newRequestId } from '@/lib/request';
 import { gapTooSmall, positionBetween, POSITION_STEP } from '@/lib/position';
 import { newImagePath, prepareImage, uploadImage } from '@/lib/images';
 import type {
-  ConnectionState, Friend, LayoutMove, PresenceUser, Role, SaveState, Tier,
+  ConnectionState, CursorInput, DragInput, Friend, LayoutMove, PresenceUser, RemoteCursor,
+  RemoteDrag, Role, SaveState, Tier,
 } from '@/types';
 import { useAuth } from './useAuth';
 import { useToast } from '@/components/ui/Toast';
@@ -58,6 +59,10 @@ interface BoardCtx {
   connection: ConnectionState;
   save: SaveState;
   presence: PresenceUser[];
+  cursors: RemoteCursor[];
+  remoteDrags: RemoteDrag[];
+  sendCursor: (input: CursorInput) => void;
+  sendDrag: (input: DragInput) => void;
   canUndo: boolean;
   canRedo: boolean;
   activityHasMore: boolean;
@@ -146,7 +151,9 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
     [state.members, user?.id],
   );
 
-  const { connection, presence } = useBoardRealtime({
+  const {
+    connection, presence, cursors, remoteDrags, sendCursor, sendDrag, resetEphemeral,
+  } = useBoardRealtime({
     boardId, userId: user?.id ?? null, presenceName: selfMember?.display_name ?? displayName,
     enabled: state.status === 'ready', dispatch, pending, onResync: () => void load(true),
   });
@@ -644,14 +651,15 @@ export function BoardProvider({ boardId, children }: { boardId: string; children
 
   const actions = useMemo<BoardActions>(() => ({
     placeFriend, addFriends, addFriendByName, updateFriend, replaceFriendImage, removeFriend, addTier, updateTier, removeTier, moveTier,
-    updateBoard, randomizeUnranked, clearRankings, undo, redo, resync: () => load(true),
+    updateBoard, randomizeUnranked, clearRankings, undo, redo,
+    resync: () => { resetEphemeral(); return load(true); },
   }), [placeFriend, addFriends, addFriendByName, updateFriend, replaceFriendImage, removeFriend, addTier, updateTier, removeTier, moveTier,
-    updateBoard, randomizeUnranked, clearRankings, undo, redo, load]);
+    updateBoard, randomizeUnranked, clearRankings, undo, redo, load, resetEphemeral]);
 
   const value: BoardCtx = {
     boardId, state, loading: state.status === 'loading', role, canEdit, isOwner: role === 'owner',
     tiers: state.tiers, friendsByTier, friendCount: Object.keys(state.friends).length,
-    imageUrl, refreshImage: refresh, connection, save, presence,
+    imageUrl, refreshImage: refresh, connection, save, presence, cursors, remoteDrags, sendCursor, sendDrag,
     canUndo: undoStack.current.length > 0, canRedo: redoStack.current.length > 0,
     activityHasMore, activityLoading, loadMoreActivity, actions,
   };

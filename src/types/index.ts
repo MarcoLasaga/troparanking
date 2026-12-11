@@ -90,6 +90,60 @@ export interface PresenceUser {
   color: string;
 }
 
+/** A position target that survives responsive reflow: an element plus a pixel offset. */
+export type CursorAnchor =
+  | { kind: 'friend'; id: string }
+  | { kind: 'tier'; id: string };
+
+/**
+ * Broadcast payload for `event: 'cursor'`. Cosmetic and untrusted: display name and
+ * color always come from `PresenceUser`, and `uid` is only an identity hint.
+ */
+export interface CursorMsg {
+  v: 1;
+  /** Per-tab session id. */
+  sid: string;
+  /** Auth user id; must match a current presence user before rendering. */
+  uid: string;
+  mode: ViewMode;
+  /** Sender `Date.now()`, used to keep the latest cursor for a user. */
+  ts: number;
+  anchor?: CursorAnchor;
+  /** Pixels from the anchor's top-left. */
+  dx?: number;
+  dy?: number;
+  /** Normalized board-box fallback, 0..1. */
+  x?: number;
+  y?: number;
+}
+
+/** Position + mode sent by local pointer tracking; identity/timestamp are added by the transport. */
+export type CursorInput = Pick<CursorMsg, 'mode' | 'anchor' | 'dx' | 'dy' | 'x' | 'y'>;
+
+/** Broadcast payload for `event: 'drag'`. Cosmetic preview only; the move arrives via Postgres changes. */
+export interface DragMsg {
+  v: 1;
+  sid: string;
+  uid: string;
+  phase: 'start' | 'over' | 'end' | 'cancel';
+  friendId: string;
+  /** 'c:<tierId>' | 'c:unranked' */
+  container?: string;
+}
+
+/** Drag lifecycle sent locally; identity is added by the transport. */
+export type DragInput = Pick<DragMsg, 'phase' | 'friendId' | 'container'>;
+
+/** A cursor received from a peer, with the local receipt time used for expiry. */
+export interface RemoteCursor extends CursorMsg {
+  receivedAt: number;
+}
+
+/** A remote drag preview received from a peer, with the local receipt time used for expiry. */
+export interface RemoteDrag extends DragMsg {
+  receivedAt: number;
+}
+
 export interface LayoutMove {
   id: string;
   tier_id: string | null;
