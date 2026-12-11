@@ -108,6 +108,62 @@ select public.test_raises(
   'a malformed topic cannot track presence');
 reset role;
 
+-- ---------------------------------------------------------- broadcast events
+-- Cursors and drag previews are broadcast on the same private topic. RLS only
+-- sees the broadcast extension, so any board member may publish any broadcast;
+-- the payload is never an authorization input.
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000e2';
+select set_config('realtime.topic', 'board:aaaaaaaa-0000-4000-8000-00000000000a', false);
+insert into realtime.messages (topic, extension, event, payload) values
+  ('board:aaaaaaaa-0000-4000-8000-00000000000a', 'broadcast', 'cursor',
+   '{"userId":"00000000-0000-0000-0000-0000000000e2","x":10,"y":20}'::jsonb);
+select public.test_assert((select count(*) from realtime.messages
+  where extension = 'broadcast') >= 1,
+  'a board member can publish and read broadcast on the board topic');
+reset role;
+
+-- A non-member holding the board uuid cannot read or publish broadcasts.
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000e3';
+select set_config('realtime.topic', 'board:aaaaaaaa-0000-4000-8000-00000000000a', false);
+select public.test_assert((select count(*) from realtime.messages
+  where extension = 'broadcast') = 0,
+  'a non-member with the board uuid cannot read broadcast');
+select public.test_raises(
+  $sql$insert into realtime.messages (topic, extension, event, payload)
+       values ('board:aaaaaaaa-0000-4000-8000-00000000000a', 'broadcast', 'cursor',
+               '{"userId":"00000000-0000-0000-0000-0000000000e3"}'::jsonb)$sql$,
+  'a non-member with the board uuid cannot publish broadcast');
+reset role;
+
+-- A member of another board cannot read or publish this board's broadcasts.
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000e4';
+select set_config('realtime.topic', 'board:aaaaaaaa-0000-4000-8000-00000000000a', false);
+select public.test_assert((select count(*) from realtime.messages
+  where extension = 'broadcast') = 0,
+  'a member of another board cannot read this board''s broadcast');
+select public.test_raises(
+  $sql$insert into realtime.messages (topic, extension, event, payload)
+       values ('board:aaaaaaaa-0000-4000-8000-00000000000a', 'broadcast', 'cursor',
+               '{"userId":"00000000-0000-0000-0000-0000000000e4"}'::jsonb)$sql$,
+  'a member of another board cannot publish this board''s broadcast');
+reset role;
+
+-- A malformed topic stays denied for broadcasts too, without raising.
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000e2';
+select set_config('realtime.topic', 'board:not-a-uuid', false);
+select public.test_assert((select count(*) from realtime.messages
+  where extension = 'broadcast') = 0,
+  'a malformed topic is denied for broadcast without raising');
+select public.test_raises(
+  $sql$insert into realtime.messages (topic, extension, event, payload)
+       values ('board:not-a-uuid', 'broadcast', 'cursor', '{}'::jsonb)$sql$,
+  'a malformed topic cannot publish broadcast');
+reset role;
+
 -- -------------------------------------- removed member loses access on reconnect
 delete from public.board_members
   where board_id = 'aaaaaaaa-0000-4000-8000-00000000000a'
@@ -137,3 +193,9 @@ select public.test_assert(
     where schemaname = 'realtime' and tablename = 'messages'
       and policyname in ('ranked_presence_read', 'ranked_presence_track')) = 2,
   'both presence policies are installed on realtime.messages');
+select public.test_assert(
+  (select count(*) from pg_policies
+    where schemaname = 'realtime' and tablename = 'messages'
+      and policyname in ('ranked_broadcast_read', 'ranked_broadcast_write')
+      and roles = '{authenticated}'::name[]) = 2,
+  'both broadcast policies are installed on realtime.messages for authenticated');

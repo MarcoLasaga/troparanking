@@ -47,6 +47,33 @@ so plain PostgreSQL 16/17 setup still works. The local SQL harness (`supabase/te
 provides a minimal `realtime.messages` + `realtime.topic()` stub so the same policies are exercised
 by `npm run test:sql`.
 
+## Broadcast events
+
+Live cursors and remote drag previews use the same private channel. Migration
+`supabase/migrations/20261211000001_broadcast_policies.sql` adds read and write policies for
+`extension = 'broadcast'`, with the same membership predicate as presence:
+
+```sql
+create policy "ranked_broadcast_read"
+on realtime.messages for select to authenticated
+using (
+  realtime.messages.extension = 'broadcast'
+  and public.can_view(public.board_topic_id(realtime.topic()))
+);
+
+create policy "ranked_broadcast_write"
+on realtime.messages for insert to authenticated
+with check (
+  realtime.messages.extension = 'broadcast'
+  and public.can_view(public.board_topic_id(realtime.topic()))
+);
+```
+
+RLS can only see the `broadcast` extension, not the event name. Any board member may therefore
+publish any broadcast event (`cursor`, `drag`, or anything else). Payloads are cosmetic and
+**untrusted**: never use a broadcast payload for authorization, and take display name/color from
+presence state rather than the message.
+
 ## Authorization cache and revocation
 
 Realtime calculates and caches channel permissions for the life of the connection. It refreshes
@@ -73,9 +100,12 @@ Automated (`npm run test:sql`, `supabase/tests/presence.sql`):
 - A member of a different board reads zero rows on this board topic and cannot insert.
 - A removed member, re-checked after the membership row is gone (the reconnect case), reads zero
   rows and cannot insert.
+- Broadcast follows the same rules: a member can insert and read `broadcast` rows; a non-member
+  and a member of another board read zero and cannot insert; malformed topics stay denied.
 - The same member can still read the board row; non-members cannot, which is the table RLS that
   Postgres Changes uses for row updates.
-- Both policies exist on `realtime.messages` and only `authenticated` may execute the parser.
+- Both presence and both broadcast policies exist on `realtime.messages`, only `authenticated`
+  may execute the parser, and the broadcast policies only apply to `authenticated`.
 
 These checks run as database roles against the policies. They cannot prove what the Realtime
 server does with a WebSocket, so the following remain **manual browser checks**:

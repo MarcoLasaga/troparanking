@@ -172,7 +172,7 @@ echo "== board concurrency assertions"
 echo "== ownership assertions"
 "${PSQL[@]}" -f "$TESTS/ownership.sql"
 
-echo "== presence privacy assertions"
+echo "== presence/broadcast privacy assertions"
 "${PSQL[@]}" -f "$TESTS/presence.sql"
 
 echo "== activity assertions"
